@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Shimmer</title>
+  <style>
+    body,html{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;cursor:crosshair;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;touch-action:none}
+    canvas{display:block}
+    #stage{position:absolute;left:0;top:0;overflow:hidden;background:#111}
+    #brushCanvas{position:absolute;top:0;left:0;z-index:10000;pointer-events:none;display:none}
+    #dimOverlay{position:absolute;top:0;left:0;width:100%;height:100%;background:#000;opacity:0.4;pointer-events:none;z-index:9999}
+    #flashOverlayImg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;z-index:100003;pointer-events:none;display:none}
+    #fileInput,#flashFileInput,#photoFileInput{display:none}
+
+    .controls{position:absolute;z-index:100001;display:flex;flex-direction:column;gap:2px;width:160px;padding:8px;background:rgba(0,0,0,0.6);border-radius:6px;border:1px solid rgba(255,255,255,0.15);opacity:0.15;transition:opacity 0.3s ease,background 0.3s ease;color:rgba(255,255,255,0.9);user-select:none;box-sizing:border-box}
+    .controls.awake{opacity:1;background:rgba(0,0,0,0.85)}
+    @media (hover:hover){.controls:hover,.controls:focus-within{opacity:1;background:rgba(0,0,0,0.85)}}
+    .controls-left{bottom:10px;left:10px}
+    .controls-right{bottom:10px;right:10px}
+
+    .stats{align-self:flex-start;font-size:14px;color:#fff;font-family:monospace;font-weight:bold;text-shadow:0 0 12px rgba(0,200,255,0.9),0 0 24px rgba(0,200,255,0.5);padding:6px 8px;background:linear-gradient(135deg,rgba(0,80,120,0.5),rgba(0,40,80,0.5));border-radius:6px;letter-spacing:0.5px;border:1px solid rgba(0,200,255,0.3);white-space:nowrap}
+    .cell-count{font-size:9px;color:rgba(255,255,255,0.5);margin-top:6px;font-family:monospace;text-align:center;letter-spacing:0.5px}
+    .help-text{font-size:8px;color:rgba(255,255,255,0.4);margin-top:4px;line-height:1.3}
+
+    .control-row{display:flex;flex-direction:column;margin-bottom:2px}
+    .label-line{display:flex;justify-content:space-between;align-items:baseline;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.6)}
+    .val-display{font-family:monospace;color:#fff;font-size:10px}
+    input[type=range]{width:100%;cursor:pointer;-webkit-appearance:none;background:rgba(255,255,255,0.2);border-radius:2px;height:3px;outline:none;margin:4px 0}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;background:#ddd;border-radius:50%;border:1px solid rgba(0,0,0,0.5);transition:background .2s,transform .2s;box-shadow:0 1px 2px rgba(0,0,0,0.3)}
+    input[type=range]::-webkit-slider-thumb:hover{background:#fff;transform:scale(1.1)}
+    input[type=range]::-moz-range-thumb{width:12px;height:12px;background:#ddd;border:none;border-radius:50%}
+    input[type=range]::-moz-range-track{background:rgba(255,255,255,0.2);border-radius:2px;height:3px}
+
+    .toggle-row{display:flex;align-items:center;justify-content:space-between;margin:6px 0;padding:4px 0}
+    .toggle-label{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.6)}
+    .toggle-switch{position:relative;width:44px;height:22px;background:rgba(255,255,255,0.15);border-radius:11px;cursor:pointer;transition:background 0.3s;border:1px solid rgba(255,255,255,0.2)}
+    .toggle-switch.active{background:rgba(80,180,120,0.6);border-color:rgba(80,180,120,0.8)}
+    .toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;background:#aaa;border-radius:50%;transition:transform 0.3s ease,background 0.3s;box-shadow:0 1px 3px rgba(0,0,0,0.4)}
+    .toggle-switch:hover::after{background:#ccc}
+    .toggle-switch.active::after{transform:translateX(22px);background:#fff}
+
+    .btn-row{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+    .btn{flex:1;min-width:calc(50% - 2px);padding:4px 6px;font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:3px;color:rgba(255,255,255,0.8);cursor:pointer;transition:all .2s}
+    .btn:hover{background:rgba(255,255,255,0.2);color:#fff}
+    .btn:active{transform:scale(0.96)}
+    .btn.active{background:rgba(255,255,255,0.25);border-color:rgba(255,255,255,0.5)}
+    .small-btn{font-size:8px;padding:3px 6px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:3px;color:rgba(255,255,255,0.8);cursor:pointer}
+    .small-btn:hover{background:rgba(255,255,255,0.2)}
+    .small-btn.danger{background:rgba(255,100,100,0.2);border-color:rgba(255,100,100,0.4)}
+    .small-btn.danger:hover{background:rgba(255,100,100,0.4)}
+
+    .palette-container{display:flex;gap:3px;margin-top:4px}
+    .tool-column{display:flex;flex-direction:column;gap:2px}
+    .color-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;flex:1}
+    .palette-swatch{width:14px;height:14px;border-radius:2px;cursor:pointer;border:2px solid transparent;transition:all .2s;box-shadow:0 1px 2px rgba(0,0,0,0.3)}
+    .palette-swatch:hover{transform:scale(1.15);z-index:1}
+    .palette-swatch.active{border-color:#f0f;transform:scale(1.1)}
+    .palette-swatch.special-tool{display:flex;align-items:center;justify-content:center;font-size:9px;background:rgba(255,255,255,0.15);line-height:1}
+    .palette-swatch.special-tool.active{border-color:#fff}
+
+    .tool-row{display:flex;gap:4px;align-items:center}
+    .tool-toggle{font-size:16px;cursor:pointer;padding:4px;border-radius:4px;transition:all .2s;opacity:0.6}
+    .tool-toggle:hover{opacity:1;background:rgba(255,255,255,0.1)}
+    .tool-toggle.active{opacity:1;background:rgba(255,180,100,0.3)}
+    .tool-toggle.chipaway-toggle.active{background:rgba(100,200,100,0.3)}
+
+    .advanced-panel{margin-top:6px;padding:6px;background:rgba(40,60,80,0.5);border-radius:4px;border:1px solid rgba(0,200,255,0.2)}
+    .brush-panel{display:none;margin-top:6px;padding:6px;background:rgba(80,60,40,0.5);border-radius:4px;border:1px solid rgba(255,180,100,0.3)}
+    .brush-panel.visible{display:block}
+    .chipaway-panel{display:none;margin-top:6px;padding:6px;background:rgba(60,80,60,0.5);border-radius:4px;border:1px solid rgba(100,200,100,0.3)}
+    .chipaway-panel.visible{display:block}
+    .brush-btn-row{display:flex;gap:3px;margin-top:4px}
+    .brush-btn-row .small-btn{flex:1;text-align:center}
+    .io-section{margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1)}
+    .io-btn-row{display:flex;gap:4px}
+    .io-btn-row .small-btn{flex:1;text-align:center}
+
+    .mini-controls{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+    .mini-control{display:flex;flex-direction:column;align-items:center;gap:1px}
+    .mini-label{font-size:7px;color:rgba(255,255,255,0.5);text-transform:uppercase;letter-spacing:0.3px;text-align:center;line-height:1}
+    .mini-input{width:36px;height:18px;padding:1px 3px;font-size:10px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:2px;color:#fff;text-align:center;font-family:monospace;cursor:ns-resize}
+    .mini-input:focus{outline:none;border-color:rgba(0,200,255,0.5);background:rgba(255,255,255,0.15)}
+    .mini-input.dragging{border-color:rgba(255,200,100,0.8);background:rgba(255,200,100,0.2)}
+    .color-picker-wrap{position:relative}
+    .color-picker-btn{width:36px;height:18px;border-radius:2px;cursor:pointer;border:1px solid rgba(255,255,255,0.3)}
+    .color-picker-btn:hover{border-color:rgba(255,255,255,0.6)}
+    .color-picker-hidden{position:absolute;opacity:0;width:36px;height:18px;cursor:pointer}
+
+    .mode-indicator{position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:6px 10px;background:rgba(0,0,0,0.7);border-radius:4px;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;display:flex;align-items:center;justify-content:center;z-index:100002}
+    .mode-indicator.visible{opacity:1}
+    .mode-indicator .color-swatch{width:24px;height:24px;border-radius:4px;border:2px solid rgba(255,255,255,0.3);box-shadow:0 2px 8px rgba(0,0,0,0.4)}
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div class="mode-indicator" id="modeIndicator"></div>
+
+    <div class="controls controls-left">
+      <div class="stats" id="stats">FPS: --</div>
+      <div class="advanced-panel">
+        <div class="mini-controls">
+          <div class="mini-control"><span class="mini-label">Tile Size</span><input type="text" class="mini-input" id="tileSizeInput" value="26" data-min="8" data-max="100" data-step="1"></div>
+          <div class="mini-control"><span class="mini-label">BG Color</span><div class="color-picker-wrap"><input type="color" class="color-picker-hidden" id="bgColorPicker" value="#808080"><div class="color-picker-btn" id="bgColorBtn" style="background:#808080"></div></div></div>
+          <div class="mini-control"><span class="mini-label">Evolve α</span><input type="text" class="mini-input" id="evolveAlpha" value="100" data-min="0" data-max="100" data-step="1"></div>
+          <div class="mini-control"><span class="mini-label">Locked α</span><input type="text" class="mini-input" id="lockAlpha" value="100" data-min="0" data-max="100" data-step="1"></div>
+        </div>
+        <div class="io-section">
+          <div class="io-btn-row">
+            <button class="small-btn" id="exportBtn">📤 Export</button>
+            <button class="small-btn" id="importBtn">📥 Load</button>
+            <button class="small-btn" id="flashLoadBtn" title="Press F to show">🎇 Flash</button>
+          </div>
+          <input type="file" id="fileInput" accept=".json">
+          <input type="file" id="flashFileInput" accept="image/*">
+        </div>
+        <div class="io-section">
+          <div class="io-btn-row">
+            <button class="small-btn" id="photoLoadBtn" title="Load a photo that melts away">🖼 Photo</button>
+            <button class="small-btn danger" id="photoStopBtn" title="Stop reloading the photo">✖ Stop</button>
+          </div>
+          <div class="mini-controls">
+            <div class="mini-control"><span class="mini-label" title="Seconds between photo reloads (0 = never)">Reload s</span><input type="text" class="mini-input" id="photoInterval" value="20" data-min="0" data-max="600" data-step="5"></div>
+          </div>
+          <input type="file" id="photoFileInput" accept="image/*">
+        </div>
+      </div>
+      <div class="toggle-row"><span class="toggle-label">Still</span><div class="toggle-switch" id="toggleStill"></div></div>
+      <div class="toggle-row"><span class="toggle-label">LSD</span><div class="toggle-switch" id="toggleLSD"></div></div>
+      <div class="control-row"><div class="label-line"><span>Mutation</span><span id="vMut" class="val-display">18%</span></div><input type="range" id="mutationSlider" min="0" max="100" value="18"></div>
+      <div class="control-row"><div class="label-line"><span>Darkness</span><span id="vDim" class="val-display">40%</span></div><input type="range" id="dimSlider" min="0" max="99" value="40"></div>
+      <div class="control-row"><div class="label-line"><span>Drift</span><span id="vDrift" class="val-display">5%</span></div><input type="range" id="driftSlider" min="0" max="100" value="5"></div>
+      <div class="control-row"><div class="label-line"><span>Color Rate</span><span id="vColor" class="val-display">96</span></div><input type="range" id="colorRateSlider" min="1" max="100" value="96"></div>
+      <div class="control-row"><div class="label-line"><span>Distortion</span><span id="vDist" class="val-display">35%</span></div><input type="range" id="distortSlider" min="0" max="300" value="35"></div>
+    </div>
+
+    <div class="controls controls-right">
+      <div class="tool-row">
+        <div class="tool-toggle" id="brushToggle" title="Overlay Brush">🪶</div>
+        <div class="tool-toggle chipaway-toggle" id="chipawayToggle" title="Chip Away">🧊</div>
+      </div>
+      <div class="brush-panel" id="brushPanel">
+        <div class="mini-controls">
+          <div class="mini-control"><span class="mini-label">Size</span><input type="text" class="mini-input" id="overlayBrushSize" value="2" data-min="1" data-max="100" data-step="1"></div>
+          <div class="mini-control"><span class="mini-label">Color</span><div class="color-picker-wrap"><input type="color" class="color-picker-hidden" id="overlayBrushColor" value="#808080"><div class="color-picker-btn" id="overlayBrushColorBtn" style="background:#808080"></div></div></div>
+          <div class="mini-control"><span class="mini-label">Opacity</span><input type="text" class="mini-input" id="overlayBrushOpacity" value="100" data-min="0" data-max="100" data-step="1"></div>
+        </div>
+        <div class="brush-btn-row">
+          <button class="small-btn" id="brushUndoBtn">↶ Undo</button>
+          <button class="small-btn" id="brushRedoBtn">↷ Redo</button>
+          <button class="small-btn danger" id="clearBrushBtn">Clear</button>
+        </div>
+      </div>
+      <div class="chipaway-panel" id="chipawayPanel">
+        <div class="mini-controls">
+          <div class="mini-control"><span class="mini-label">Rate %</span><input type="text" class="mini-input" id="chipawayRate" value="0.3" data-min="0.01" data-max="10" data-step="0.1" data-decimals="2"></div>
+        </div>
+      </div>
+      <div class="control-row"><div class="label-line"><span>Brush</span><span id="vBrush" class="val-display">1</span></div><input type="range" id="brushSlider" min="1" max="10" value="1"></div>
+      <div class="palette-container">
+        <div class="tool-column">
+          <div class="palette-swatch special-tool" data-value="-2" title="Wake/Unfreeze">🌌</div>
+          <div class="palette-swatch special-tool" data-value="-3" title="Random Color">🎰</div>
+        </div>
+        <div class="color-grid" id="palette"></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btnReset">Reset</button>
+        <button class="btn" id="btnRandomize">Randomize</button>
+        <button class="btn" id="btnSymmetry">Sym: Off</button>
+        <button class="btn" id="btnSave">Save</button>
+        <button class="btn" id="btnSave2x" title="Ctrl+Shift+S">Save 2×</button>
+        <button class="btn" id="btnSave4x">Save 4×</button>
+      </div>
+      <div class="help-text">Click+drag: paint • Right-click: erase<br>Space: pause • Ctrl+S: save • R: reset • F: flash</div>
+      <div class="cell-count" id="cellCount">-- cells</div>
+    </div>
+
+    <img id="flashOverlayImg">
+    <div id="dimOverlay"></div>
+    <canvas id="canvas"></canvas>
+    <canvas id="brushCanvas"></canvas>
+  </div>
+
+  <script>
+  (function(){
+    const el=id=>document.getElementById(id);
+
+    const COS45=0.70710678, BATCH_LIMIT=1800, BUFFER_FLOATS=1500000, MAX_CANVAS_SIDE=16384, WAKE_MS=4000;
+    const DEFAULT_CHIPAWAY_RATE=0.003, PHOTO_CHIPAWAY_RATE=0.05, PHOTO_INTERVAL_DEFAULT=20, PHOTO_REVEAL_FRAMES=45, PHOTO_SEED_FRACTION=0.0025;
+    const IS_MOBILE=matchMedia('(pointer: coarse)').matches;
+    const TOOL_NONE=-1, TOOL_WAKE=-2, TOOL_RANDOM=-3;
+    const DX=[0,-1,-1,-1,0,1,1,1], DY=[-1,-1,0,1,1,1,0,-1];
+    const SYMMETRY_LABELS=['Off','H','4','8'];
+    const POW25_7=6103515625;
+
+    const PALETTE_GRAY=Array.from({length:16},(_,i)=>{const h=(i*17).toString(16).padStart(2,'0');return '#'+h+h+h;});
+    const PALETTE_LSD=['#000000','#FFFFFF','#00FF00','#FF00FF','#FFFF00','#0000FF','#FF0000','#00FFFF','#FF8000','#007FFF','#80FF00','#7F00FF','#008080','#FF7F7F'];
+    const MAX_COLORS=Math.max(PALETTE_GRAY.length,PALETTE_LSD.length);
+    const PRESETS={
+      normal:{palette:PALETTE_GRAY,tile:IS_MOBILE?14:26,colorRate:96,darkness:0.4,tool:TOOL_RANDOM},
+      lsd:{palette:PALETTE_LSD,tile:IS_MOBILE?14:28,colorRate:52,darkness:0.54,tool:TOOL_NONE}
+    };
+    const colorIntervalFor=rate=>1020-rate*10;
+
+    const stage=el('stage'), canvas=el('canvas'), brushCanvas=el('brushCanvas');
+    const dimOverlay=el('dimOverlay'), modeIndicator=el('modeIndicator'), flashImg=el('flashOverlayImg');
+    const fpsLabel=el('stats'), cellCountLabel=el('cellCount'), paletteRow=el('palette');
+    const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
+    const brushCtx=brushCanvas.getContext('2d');
+
+    const de2000=new Float32Array(MAX_COLORS*MAX_COLORS);
+    const mainBufs=makeBuffers(), mainCounts=new Uint32Array(MAX_COLORS);
+    const lockedCounts=new Uint32Array(MAX_COLORS);
+    let lockedBufs=null;
+
+    let palette=PRESETS.normal.palette, numColors=palette.length, lsdMode=false;
+    let tile=PRESETS.normal.tile;
+    let width,height,centerX,centerY,radius,gridW,gridH,totalCells;
+    let activeGrid,prevGrid,neighborLUT,cellNodes,lockedCells,wokenCells;
+    let nodePositions,nodeTargets,activeNodes,nodeCount,hMidStart,vMidStart,centerStart;
+    let nodeBaseX=0,nodeBaseY=0;
+
+    let mutationRate=0.18, driftSpeed=0.05, jitterScale=0.35;
+    let colorInterval=colorIntervalFor(PRESETS.normal.colorRate), darkness=PRESETS.normal.darkness;
+    let evolveAlpha=1, lockAlpha=1, bgColor='#808080';
+    let paused=false, stillMode=false, rafId=0, lastColorTime=0, resizeTimeout=0;
+    let frames=0, lastFpsTime=0;
+
+    let isDrawing=false, isErasing=false, isWaking=false, isRandomPaint=false, drawColor=0, lastX=0, lastY=0;
+    let brushSize=1, symmetryMode=0, selectedPaletteColor=PRESETS.normal.tool;
+    let chipawayMode=false, chipawayRate=DEFAULT_CHIPAWAY_RATE;
+    let photoImage=null, photoPixels=null, photoPixelsKey='', photoReveal=null, photoInterval=PHOTO_INTERVAL_DEFAULT, lastPhotoTime=0;
+    let paletteLabs=[];
+    const scratchLab=new Float64Array(3);
+    let overlayBrushMode=false, overlayBrushSize=2, overlayBrushColor='#808080', overlayBrushOpacity=1;
+    let isOverlayDrawing=false, overlayLastX=0, overlayLastY=0, savedBrushData=null;
+    const drag={input:null,startY:0,startValue:0};
+
+    function makeBuffers(){
+      return Array.from({length:MAX_COLORS},()=>new Float32Array(BUFFER_FLOATS));
+    }
+
+    function createHistory(max,capture,restore){
+      let stack=[], index=-1;
+      return {
+        restart(){
+          stack=[capture()];
+          index=0;
+        },
+        push(){
+          if(index<stack.length-1) stack=stack.slice(0,index+1);
+          stack.push(capture());
+          if(stack.length>max) stack.shift();
+          index=stack.length-1;
+        },
+        undo(){
+          if(index>0) restore(stack[--index]);
+        },
+        redo(){
+          if(index<stack.length-1) restore(stack[++index]);
+        }
+      };
+    }
+
+    const cellHistory=createHistory(50,
+      ()=>({grid:activeGrid.slice(),locked:lockedCells.slice()}),
+      s=>{activeGrid.set(s.grid);lockedCells.set(s.locked);render();});
+    const brushHistory=createHistory(30,
+      ()=>brushCtx.getImageData(0,0,width,height),
+      data=>brushCtx.putImageData(data,0,0));
+
+    const LINEAR=Float64Array.from({length:256},(_,i)=>{const c=i/255;return c>.04045?Math.pow((c+.055)/1.055,2.4):c/12.92;});
+    const labCurve=t=>t>.008856?Math.pow(t,1/3):7.787*t+16/116;
+
+    function rgbToLab(R,G,B,out){
+      const r=LINEAR[R], g=LINEAR[G], b=LINEAR[B];
+      const x=labCurve((r*.4124+g*.3576+b*.1805)/.9505);
+      const y=labCurve(r*.2126+g*.7152+b*.0722);
+      const z=labCurve((r*.0193+g*.1192+b*.9503)/1.0888);
+      out[0]=116*y-16;
+      out[1]=500*(x-y);
+      out[2]=200*(y-z);
+      return out;
+    }
+
+    function srgbToLab(hex){
+      const v=parseInt(hex.slice(1),16);
+      return rgbToLab((v>>16)&255,(v>>8)&255,v&255,[0,0,0]);
+    }
+
+    function deltaE2000(c1,c2){
+      const [L1,a1,b1]=c1, [L2,a2,b2]=c2;
+      const C1=Math.hypot(a1,b1), C2=Math.hypot(a2,b2), Cb=(C1+C2)/2;
+      const G=.5*(1-Math.sqrt(Math.pow(Cb,7)/(Math.pow(Cb,7)+POW25_7)));
+      const a1p=(1+G)*a1, a2p=(1+G)*a2, C1p=Math.hypot(a1p,b1), C2p=Math.hypot(a2p,b2);
+      let h1p=Math.atan2(b1,a1p)*180/Math.PI, h2p=Math.atan2(b2,a2p)*180/Math.PI;
+      if(h1p<0) h1p+=360;
+      if(h2p<0) h2p+=360;
+      let dhp=h2p-h1p;
+      if(C1p*C2p){ if(dhp>180) dhp-=360; else if(dhp<-180) dhp+=360; } else dhp=0;
+      const dHp=2*Math.sqrt(C1p*C2p)*Math.sin(dhp*Math.PI/360), Lbp=(L1+L2)/2, Cbp=(C1p+C2p)/2;
+      let hbp=h1p+h2p;
+      if(C1p*C2p){ hbp/=2; if(Math.abs(h1p-h2p)>180) hbp+=hbp<180?180:-180; }
+      const T=1-.17*Math.cos((hbp-30)*Math.PI/180)+.24*Math.cos(2*hbp*Math.PI/180)+.32*Math.cos((3*hbp+6)*Math.PI/180)-.2*Math.cos((4*hbp-63)*Math.PI/180);
+      const Sl=1+.015*Math.pow(Lbp-50,2)/Math.sqrt(20+Math.pow(Lbp-50,2)), Sc=1+.045*Cbp, Sh=1+.015*Cbp*T;
+      const Rt=-Math.sin(2*30*Math.exp(-Math.pow((hbp-275)/25,2))*Math.PI/180)*2*Math.sqrt(Math.pow(Cbp,7)/(Math.pow(Cbp,7)+POW25_7));
+      const dL=(L2-L1)/Sl, dC=(C2p-C1p)/Sc, dH=dHp/Sh;
+      return Math.sqrt(dL*dL+dC*dC+dH*dH+Rt*dC*dH);
+    }
+
+    function buildSimilarity(){
+      const labs=paletteLabs=palette.map(srgbToLab);
+      for(let i=0;i<numColors;i++){
+        for(let j=0;j<numColors;j++) de2000[i*numColors+j]=deltaE2000(labs[i],labs[j]);
+      }
+    }
+
+    function sizeStage(){
+      const side=Math.max(1,Math.floor(Math.min(innerWidth,innerHeight)));
+      const W=lsdMode?Math.max(1,Math.floor(innerWidth)):side;
+      const H=lsdMode?Math.max(1,Math.floor(innerHeight)):side;
+      stage.style.width=W+'px';
+      stage.style.height=H+'px';
+      stage.style.left=Math.floor((innerWidth-W)/2)+'px';
+      stage.style.top=Math.floor((innerHeight-H)/2)+'px';
+      return [W,H];
+    }
+
+    function toStage(clientX,clientY){
+      const r=stage.getBoundingClientRect();
+      return [clientX-r.left,clientY-r.top];
+    }
+
+    function inStage(x,y){
+      return x>=0&&y>=0&&x<width&&y<height;
+    }
+
+    function locateNode(i){
+      if(i<hMidStart){
+        nodeBaseX=((i%(gridW+1))-radius)*tile;
+        nodeBaseY=(((i/(gridW+1))|0)-radius)*tile;
+        return false;
+      }
+      if(i<vMidStart){
+        const l=i-hMidStart;
+        nodeBaseX=((l%gridW)-radius+.5)*tile;
+        nodeBaseY=(((l/gridW)|0)-radius)*tile;
+        return false;
+      }
+      if(i<centerStart){
+        const l=i-vMidStart;
+        nodeBaseX=((l%(gridW+1))-radius)*tile;
+        nodeBaseY=(((l/(gridW+1))|0)-radius+.5)*tile;
+        return false;
+      }
+      const l=i-centerStart;
+      nodeBaseX=((l%gridW)-radius+.5)*tile;
+      nodeBaseY=(((l/gridW)|0)-radius+.5)*tile;
+      return true;
+    }
+
+    function initGrid(keepBrush=false){
+      const savedBrush=keepBrush&&width&&height?brushCtx.getImageData(0,0,width,height):null;
+      const [W,H]=sizeStage();
+      width=canvas.width=brushCanvas.width=W;
+      height=canvas.height=brushCanvas.height=H;
+      centerX=width>>1;
+      centerY=height>>1;
+      radius=((Math.sqrt(width*width+height*height)/tile)>>1)+2;
+      gridW=gridH=radius<<1;
+      totalCells=gridW*gridH*8;
+
+      activeGrid=new Uint8Array(totalCells);
+      prevGrid=new Uint8Array(totalCells);
+      lockedCells=new Uint8Array(totalCells);
+      wokenCells=new Uint8Array(totalCells);
+      neighborLUT=new Int32Array(totalCells*3);
+      cellNodes=new Int32Array(totalCells*3);
+
+      hMidStart=(gridW+1)*(gridH+1);
+      vMidStart=hMidStart+gridW*(gridH+1);
+      centerStart=vMidStart+(gridW+1)*gridH;
+      nodeCount=centerStart+gridW*gridH;
+      nodePositions=new Float32Array(nodeCount*2);
+      nodeTargets=new Float32Array(nodeCount*2);
+      activeNodes=new Uint8Array(nodeCount);
+
+      const jitter=tile*jitterScale;
+      for(let i=0;i<nodeCount;i++){
+        const isCenter=locateNode(i), px=i<<1, py=px|1;
+        const rx=nodeBaseX*COS45-nodeBaseY*COS45+centerX, ry=nodeBaseX*COS45+nodeBaseY*COS45+centerY;
+        if(isCenter){
+          nodePositions[px]=nodeTargets[px]=rx;
+          nodePositions[py]=nodeTargets[py]=ry;
+        } else {
+          nodePositions[px]=rx+(Math.random()-.5)*jitter;
+          nodePositions[py]=ry+(Math.random()-.5)*jitter;
+          nodeTargets[px]=rx+(Math.random()-.5)*jitter;
+          nodeTargets[py]=ry+(Math.random()-.5)*jitter;
+        }
+      }
+
+      const corner=(x,y)=>y*(gridW+1)+x;
+      const hMid=(x,y)=>hMidStart+y*gridW+x;
+      const vMid=(x,y)=>vMidStart+y*(gridW+1)+x;
+      for(let ty=0;ty<gridH;ty++){
+        for(let tx=0;tx<gridW;tx++){
+          const base=(ty*gridW+tx)*8, center=centerStart+ty*gridW+tx;
+          const ring=[hMid(tx,ty),corner(tx+1,ty),vMid(tx+1,ty),corner(tx+1,ty+1),hMid(tx,ty+1),corner(tx,ty+1),vMid(tx,ty),corner(tx,ty)];
+          for(let tri=0;tri<8;tri++){
+            const i=base+tri, nB=i*3, nx=tx+DX[tri], ny=ty+DY[tri];
+            activeGrid[i]=(Math.random()*numColors)|0;
+            neighborLUT[nB]=base+((tri+1)&7);
+            neighborLUT[nB+1]=base+((tri+7)&7);
+            neighborLUT[nB+2]=(nx>=0&&nx<gridW&&ny>=0&&ny<gridH)?(ny*gridW+nx)*8+((tri+4)&7):-1;
+            cellNodes[nB]=center;
+            cellNodes[nB+1]=ring[(9-tri)&7];
+            cellNodes[nB+2]=ring[(8-tri)&7];
+          }
+        }
+      }
+
+      if(savedBrush) brushCtx.putImageData(savedBrush,0,0);
+      brushHistory.restart();
+      cellHistory.restart();
+      cellCountLabel.textContent=`${totalCells.toLocaleString()} cells`;
+      photoReveal=null;
+      startPhotoReload();
+    }
+
+    function wakeCell(i){
+      const nB=i*3;
+      lockedCells[i]=0;
+      wokenCells[i]=1;
+      activeNodes[cellNodes[nB]]=activeNodes[cellNodes[nB+1]]=activeNodes[cellNodes[nB+2]]=1;
+    }
+
+    function driftNodes(){
+      const ease=.005+driftSpeed*.08, prob=.005+driftSpeed*.05, jitter=tile*jitterScale;
+      for(let i=0;i<nodeCount;i++){
+        if(stillMode&&!activeNodes[i]) continue;
+        const px=i<<1, py=px|1;
+        nodePositions[px]+=(nodeTargets[px]-nodePositions[px])*ease;
+        nodePositions[py]+=(nodeTargets[py]-nodePositions[py])*ease;
+        if(Math.random()<prob){
+          const j=locateNode(i)?0:jitter;
+          nodeTargets[px]=nodeBaseX*COS45-nodeBaseY*COS45+centerX+(Math.random()-.5)*j;
+          nodeTargets[py]=nodeBaseX*COS45+nodeBaseY*COS45+centerY+(Math.random()-.5)*j;
+        }
+      }
+    }
+
+    function stepColors(){
+      const swap=activeGrid; activeGrid=prevGrid; prevGrid=swap;
+      for(let i=0;i<totalCells;i++){
+        if(chipawayMode&&lockedCells[i]){
+          const nB=i*3, n1=neighborLUT[nB], n2=neighborLUT[nB+1], n3=neighborLUT[nB+2];
+          let live=-1;
+          if(!lockedCells[n1]) live=n1;
+          else if(!lockedCells[n2]) live=n2;
+          else if(n3!==-1&&!lockedCells[n3]) live=n3;
+          if(live!==-1&&Math.random()<chipawayRate){
+            wakeCell(i);
+            activeGrid[i]=prevGrid[live];
+            continue;
+          }
+        }
+        if(lockedCells[i]||(stillMode&&!wokenCells[i])){
+          activeGrid[i]=prevGrid[i];
+          continue;
+        }
+        const cur=prevGrid[i];
+        if(Math.random()<mutationRate){
+          let c;
+          do{ c=(Math.random()*numColors)|0; }while(c===cur);
+          activeGrid[i]=c;
+          continue;
+        }
+        const nB=i*3, c1=prevGrid[neighborLUT[nB]], c2=prevGrid[neighborLUT[nB+1]];
+        const n3=neighborLUT[nB+2], has3=n3!==-1, c3=has3?prevGrid[n3]:cur;
+        let s1=1e9,k1=0, s2=1e9,k2=0, s3=1e9,k3=0;
+        for(let c=0;c<numColors;c++){
+          if(c===cur) continue;
+          const row=c*numColors;
+          let s=de2000[row+c1]+de2000[row+c2];
+          if(has3) s+=de2000[row+c3];
+          if(s<s1){ s3=s2;k3=k2; s2=s1;k2=k1; s1=s;k1=c; }
+          else if(s<s2){ s3=s2;k3=k2; s2=s;k2=c; }
+          else if(s<s3){ s3=s;k3=c; }
+        }
+        const r=(Math.random()*3)|0;
+        activeGrid[i]=r===0?k1:r===1?k2:k3;
+      }
+    }
+
+    function drawLayer(target,bufs,counts,alpha){
+      target.globalAlpha=alpha;
+      for(let c=0;c<numColors;c++){
+        const count=counts[c];
+        if(!count) continue;
+        const buf=bufs[c];
+        target.fillStyle=palette[c];
+        target.beginPath();
+        let batched=0;
+        for(let i=0;i<count;i+=6){
+          target.moveTo(buf[i],buf[i+1]);
+          target.lineTo(buf[i+2],buf[i+3]);
+          target.lineTo(buf[i+4],buf[i+5]);
+          if(++batched>=BATCH_LIMIT){ target.fill(); target.beginPath(); batched=0; }
+        }
+        if(batched) target.fill();
+      }
+    }
+
+    function render(target=ctx,scale=1){
+      const layered=evolveAlpha!==1||lockAlpha!==1;
+      if(layered&&!lockedBufs) lockedBufs=makeBuffers();
+      const np=nodePositions, cn=cellNodes, ag=activeGrid, lc=lockedCells;
+      mainCounts.fill(0);
+      lockedCounts.fill(0);
+      for(let i=0;i<totalCells;i++){
+        const c=ag[i], nB=i*3, toLocked=layered&&lc[i];
+        const buf=toLocked?lockedBufs[c]:mainBufs[c], counts=toLocked?lockedCounts:mainCounts;
+        const ptr=counts[c];
+        const n0=cn[nB]<<1, n1=cn[nB+1]<<1, n2=cn[nB+2]<<1;
+        buf[ptr]=(np[n0]*scale+0.5)|0; buf[ptr+1]=(np[n0|1]*scale+0.5)|0;
+        buf[ptr+2]=(np[n1]*scale+0.5)|0; buf[ptr+3]=(np[n1|1]*scale+0.5)|0;
+        buf[ptr+4]=(np[n2]*scale+0.5)|0; buf[ptr+5]=(np[n2|1]*scale+0.5)|0;
+        counts[c]=ptr+6;
+      }
+      target.fillStyle=lsdMode&&!layered?'#111':bgColor;
+      target.fillRect(0,0,width*scale,height*scale);
+      if(!layered){
+        drawLayer(target,mainBufs,mainCounts,1);
+      } else {
+        if(evolveAlpha>0) drawLayer(target,mainBufs,mainCounts,evolveAlpha);
+        if(lockAlpha>0) drawLayer(target,lockedBufs,lockedCounts,lockAlpha);
+      }
+      target.globalAlpha=1;
+    }
+
+    function renderIfIdle(){
+      if(stillMode||paused) render();
+    }
+
+    function startLoop(){
+      cancelAnimationFrame(rafId);
+      rafId=requestAnimationFrame(loop);
+    }
+
+    function resume(){
+      render();
+      if(!stillMode) startLoop();
+    }
+
+    function updateFps(t){
+      frames++;
+      if(t-lastFpsTime>=1000){
+        fpsLabel.textContent=`FPS: ${frames}`;
+        frames=0;
+        lastFpsTime=t;
+      }
+    }
+
+    function loop(t){
+      if(paused) return;
+      rafId=requestAnimationFrame(loop);
+      updateFps(t);
+      driftNodes();
+      if(photoImage&&photoInterval>0&&t-lastPhotoTime>photoInterval*1000) startPhotoReload();
+      stepPhotoReveal();
+      if(t-lastColorTime>colorInterval){ stepColors(); lastColorTime=t; }
+      render();
+    }
+
+    function findTriangle(x,y){
+      if(!cellNodes) return -1;
+      const search=Math.ceil(jitterScale)+1;
+      const gx=(x-centerX)*COS45+(y-centerY)*COS45, gy=-(x-centerX)*COS45+(y-centerY)*COS45;
+      const tr=((gx/tile)|0)+radius, tyr=((gy/tile)|0)+radius;
+      const tx0=Math.max(0,tr-search), ty0=Math.max(0,tyr-search);
+      const tx1=Math.min(gridW-1,tr+search), ty1=Math.min(gridH-1,tyr+search);
+      for(let ty=ty0;ty<=ty1;ty++){
+        for(let tx=tx0;tx<=tx1;tx++){
+          const base=(ty*gridW+tx)*8;
+          for(let tri=0;tri<8;tri++){
+            const i=base+tri, nB=i*3;
+            const n0=cellNodes[nB]<<1, n1=cellNodes[nB+1]<<1, n2=cellNodes[nB+2]<<1;
+            const x1=nodePositions[n0], y1=nodePositions[n0|1];
+            const x2=nodePositions[n1], y2=nodePositions[n1|1];
+            const x3=nodePositions[n2], y3=nodePositions[n2|1];
+            const d1=(x-x2)*(y1-y2)-(x1-x2)*(y-y2);
+            const d2=(x-x3)*(y2-y3)-(x2-x3)*(y-y3);
+            const d3=(x-x1)*(y3-y1)-(x3-x1)*(y-y1);
+            if(!((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0))) return i;
+          }
+        }
+      }
+      return -1;
+    }
+
+    function findTrianglesInRadius(x,y,r){
+      const found=[], step=tile*0.4;
+      for(let ox=-r;ox<=r;ox+=step){
+        for(let oy=-r;oy<=r;oy+=step){
+          if(ox*ox+oy*oy>r*r) continue;
+          const i=findTriangle(x+ox,y+oy);
+          if(i!==-1&&!found.includes(i)) found.push(i);
+        }
+      }
+      return found;
+    }
+
+    function getSymmetricPoints(x,y){
+      const points=[[x,y]];
+      if(symmetryMode>=1) points.push([2*centerX-x,y]);
+      if(symmetryMode>=2){ points.push([x,2*centerY-y]); points.push([2*centerX-x,2*centerY-y]); }
+      if(symmetryMode>=3){
+        const dx=x-centerX, dy=y-centerY;
+        points.push([centerX+dy,centerY+dx],[centerX-dy,centerY-dx],[centerX+dy,centerY-dx],[centerX-dy,centerY+dx]);
+      }
+      return points;
+    }
+
+    function drawAt(x,y){
+      const r=(brushSize-1)*tile*0.5;
+      for(const [px,py] of getSymmetricPoints(x,y)){
+        const cells=r>0?findTrianglesInRadius(px,py,r):[findTriangle(px,py)];
+        for(const i of cells){
+          if(i===-1) continue;
+          if(isWaking){
+            wakeCell(i);
+          } else if(isRandomPaint){
+            activeGrid[i]=(Math.random()*numColors)|0;
+            lockedCells[i]=1;
+          } else if(isErasing){
+            if(lockedCells[i]) wakeCell(i);
+          } else {
+            activeGrid[i]=drawColor;
+            lockedCells[i]=1;
+          }
+        }
+      }
+    }
+
+    function drawOverlayStroke(x1,y1,x2,y2){
+      brushCtx.globalAlpha=overlayBrushOpacity;
+      brushCtx.strokeStyle=overlayBrushColor;
+      brushCtx.lineWidth=overlayBrushSize;
+      brushCtx.lineCap='round';
+      brushCtx.lineJoin='round';
+      brushCtx.beginPath();
+      brushCtx.moveTo(x1,y1);
+      brushCtx.lineTo(x2,y2);
+      brushCtx.stroke();
+      brushCtx.globalAlpha=1;
+    }
+
+    function clearOverlayBrush(){
+      brushCtx.clearRect(0,0,width,height);
+      brushHistory.push();
+    }
+
+    function showMode(html){
+      modeIndicator.innerHTML=html;
+      modeIndicator.classList.add('visible');
+    }
+
+    function showModeColor(hex){
+      const v=parseInt(hex.slice(1),16), keep=1-darkness;
+      const r=Math.round(((v>>16)&255)*keep), g=Math.round(((v>>8)&255)*keep), b=Math.round((v&255)*keep);
+      showMode(`<div class="color-swatch" style="background:rgb(${r},${g},${b})"></div>`);
+    }
+
+    function hideMode(){
+      modeIndicator.classList.remove('visible');
+    }
+
+    function startDraw(x,y,rightClick=false){
+      if(overlayBrushMode){
+        isOverlayDrawing=true;
+        overlayLastX=x;
+        overlayLastY=y;
+        drawOverlayStroke(x,y,x,y);
+        return;
+      }
+
+      const i=findTriangle(x,y);
+      if(i===-1) return;
+      isDrawing=true;
+      isWaking=isErasing=isRandomPaint=false;
+      lastX=x;
+      lastY=y;
+      const wakeTool=selectedPaletteColor===TOOL_WAKE;
+
+      if(stillMode){
+        if(rightClick||wakeTool||selectedPaletteColor===TOOL_NONE){
+          isWaking=true;
+          showMode('🌌');
+        } else if(selectedPaletteColor===TOOL_RANDOM){
+          isRandomPaint=true;
+          showMode('🎰');
+        } else {
+          drawColor=selectedPaletteColor;
+          showModeColor(palette[drawColor]);
+        }
+        drawAt(x,y);
+      } else if(rightClick||lockedCells[i]||wakeTool){
+        isErasing=true;
+        wokenCells.fill(0);
+        activeNodes.fill(0);
+        showMode('🌌');
+        drawAt(x,y);
+        paused=false;
+      } else if(selectedPaletteColor===TOOL_RANDOM){
+        isRandomPaint=true;
+        showMode('🎰');
+        paused=true;
+        drawAt(x,y);
+        render();
+      } else {
+        drawColor=selectedPaletteColor>=0?selectedPaletteColor:activeGrid[i];
+        lockedCells[i]=1;
+        showModeColor(palette[drawColor]);
+        paused=true;
+        render();
+      }
+    }
+
+    function continueDraw(x,y){
+      if(isOverlayDrawing){
+        drawOverlayStroke(overlayLastX,overlayLastY,x,y);
+        overlayLastX=x;
+        overlayLastY=y;
+        return;
+      }
+      if(!isDrawing) return;
+      const dx=x-lastX, dy=y-lastY;
+      const steps=Math.max(1,Math.ceil(Math.sqrt(dx*dx+dy*dy)/(tile*0.3)));
+      for(let i=0;i<=steps;i++){
+        const t=i/steps;
+        drawAt(lastX+dx*t,lastY+dy*t);
+      }
+      lastX=x;
+      lastY=y;
+      renderIfIdle();
+    }
+
+    function stopDraw(){
+      if(isOverlayDrawing){
+        isOverlayDrawing=false;
+        brushHistory.push();
+        return;
+      }
+      if(!isDrawing) return;
+      cellHistory.push();
+      isDrawing=isErasing=isWaking=isRandomPaint=false;
+      hideMode();
+      if(!stillMode){
+        paused=false;
+        startLoop();
+      }
+    }
+
+    function nearestColor(R,G,B){
+      rgbToLab(R,G,B,scratchLab);
+      let best=0, bestDist=Infinity;
+      for(let c=0;c<numColors;c++){
+        const l=paletteLabs[c];
+        const dL=l[0]-scratchLab[0], da=l[1]-scratchLab[1], db=l[2]-scratchLab[2];
+        const dist=dL*dL+da*da+db*db;
+        if(dist<bestDist){ bestDist=dist; best=c; }
+      }
+      return best;
+    }
+
+    function ensurePhotoPixels(){
+      const key=width+'x'+height;
+      if(photoPixels&&photoPixelsKey===key) return;
+      const scratch=document.createElement('canvas');
+      scratch.width=width;
+      scratch.height=height;
+      const g=scratch.getContext('2d',{willReadFrequently:true});
+      const scale=Math.max(width/photoImage.naturalWidth,height/photoImage.naturalHeight);
+      const dw=photoImage.naturalWidth*scale, dh=photoImage.naturalHeight*scale;
+      g.drawImage(photoImage,(width-dw)/2,(height-dh)/2,dw,dh);
+      photoPixels=g.getImageData(0,0,width,height);
+      photoPixelsKey=key;
+    }
+
+    function photoColorAt(i){
+      const nB=i*3, n0=cellNodes[nB]<<1, n1=cellNodes[nB+1]<<1, n2=cellNodes[nB+2]<<1;
+      const x=Math.floor((nodePositions[n0]+nodePositions[n1]+nodePositions[n2])/3);
+      const y=Math.floor((nodePositions[n0|1]+nodePositions[n1|1]+nodePositions[n2|1])/3);
+      if(x<0||y<0||x>=width||y>=height) return -1;
+      const p=(y*width+x)*4, data=photoPixels.data;
+      return nearestColor(data[p],data[p+1],data[p+2]);
+    }
+
+    function startPhotoReload(){
+      if(!photoImage) return;
+      ensurePhotoPixels();
+      const order=new Uint32Array(totalCells);
+      for(let i=0;i<totalCells;i++) order[i]=i;
+      for(let i=totalCells-1;i>0;i--){
+        const j=(Math.random()*(i+1))|0, swap=order[i];
+        order[i]=order[j];
+        order[j]=swap;
+      }
+      photoReveal={order,pos:0};
+      lastPhotoTime=performance.now();
+    }
+
+    function stepPhotoReveal(){
+      if(!photoReveal) return;
+      const {order}=photoReveal;
+      const end=Math.min(order.length,photoReveal.pos+Math.ceil(order.length/PHOTO_REVEAL_FRAMES));
+      for(let k=photoReveal.pos;k<end;k++){
+        const i=order[k], c=photoColorAt(i);
+        if(c<0||Math.random()<PHOTO_SEED_FRACTION) continue;
+        activeGrid[i]=c;
+        lockedCells[i]=1;
+      }
+      photoReveal.pos=end;
+      if(end>=order.length) photoReveal=null;
+    }
+
+    function loadPhoto(file){
+      const url=URL.createObjectURL(file);
+      const img=new Image();
+      img.onload=()=>{
+        URL.revokeObjectURL(url);
+        photoImage=img;
+        photoPixels=null;
+        if(!chipawayMode) setChipaway(true);
+        if(chipawayRate===DEFAULT_CHIPAWAY_RATE){
+          chipawayRate=PHOTO_CHIPAWAY_RATE;
+          el('chipawayRate').value=(chipawayRate*100).toFixed(2);
+        }
+        startPhotoReload();
+      };
+      img.onerror=()=>{
+        URL.revokeObjectURL(url);
+        alert('Could not load that image.');
+      };
+      img.src=url;
+    }
+
+    function clearPhoto(){
+      photoImage=null;
+      photoPixels=null;
+      photoReveal=null;
+    }
+
+    function randomizeColors(){
+      for(let i=0;i<totalCells;i++){
+        if(!lockedCells[i]) activeGrid[i]=(Math.random()*numColors)|0;
+      }
+      cellHistory.push();
+    }
+
+    function refreshSelection(){
+      document.querySelectorAll('.palette-swatch').forEach(s=>{
+        s.classList.toggle('active',+s.dataset.value===selectedPaletteColor);
+      });
+    }
+
+    function setSelection(value){
+      selectedPaletteColor=value;
+      refreshSelection();
+    }
+
+    function toggleSelection(value){
+      setSelection(selectedPaletteColor===value?TOOL_NONE:value);
+    }
+
+    function buildPalette(){
+      paletteRow.innerHTML='';
+      palette.forEach((color,i)=>{
+        const swatch=document.createElement('div');
+        swatch.className='palette-swatch';
+        swatch.dataset.value=i;
+        swatch.style.background=color;
+        swatch.title=color;
+        swatch.onclick=()=>toggleSelection(i);
+        paletteRow.appendChild(swatch);
+      });
+      refreshSelection();
+    }
+
+    const sliders={
+      mutation:{input:'mutationSlider',label:'vMut',suffix:'%',apply:v=>{mutationRate=v/100;}},
+      darkness:{input:'dimSlider',label:'vDim',suffix:'%',apply:v=>{darkness=v/100;dimOverlay.style.opacity=darkness;}},
+      drift:{input:'driftSlider',label:'vDrift',suffix:'%',apply:v=>{driftSpeed=v/100;}},
+      colorRate:{input:'colorRateSlider',label:'vColor',suffix:'',apply:v=>{colorInterval=colorIntervalFor(v);}},
+      distortion:{input:'distortSlider',label:'vDist',suffix:'%',apply:v=>{jitterScale=v/100;}},
+      brush:{input:'brushSlider',label:'vBrush',suffix:'',apply:v=>{brushSize=v;}}
+    };
+
+    function setSlider(key,value){
+      const s=sliders[key];
+      el(s.input).value=value;
+      el(s.label).textContent=value+s.suffix;
+      s.apply(+value);
+    }
+
+    function bindNumber(id,{fallback,float=false,decimals=0,apply,commit}){
+      const input=el(id), min=parseFloat(input.dataset.min), max=parseFloat(input.dataset.max);
+      const read=()=>{
+        const v=float?parseFloat(input.value):parseInt(input.value,10);
+        return Math.min(max,Math.max(min,isNaN(v)?fallback:v));
+      };
+      input.addEventListener('input',()=>apply(read()));
+      input.addEventListener('change',()=>{
+        const v=read();
+        apply(v);
+        input.value=decimals?v.toFixed(decimals):v;
+        if(commit) commit();
+      });
+    }
+
+    function setBgColor(color){
+      bgColor=color;
+      el('bgColorPicker').value=color;
+      el('bgColorBtn').style.background=color;
+    }
+
+    function setOverlayColor(color){
+      overlayBrushColor=color;
+      el('overlayBrushColor').value=color;
+      el('overlayBrushColorBtn').style.background=color;
+    }
+
+    function setSymmetry(mode){
+      symmetryMode=mode;
+      const btn=el('btnSymmetry');
+      btn.textContent='Sym: '+SYMMETRY_LABELS[mode];
+      btn.classList.toggle('active',mode>0);
+    }
+
+    function setStillMode(enabled){
+      stillMode=enabled;
+      el('toggleStill').classList.toggle('active',enabled);
+      if(enabled){
+        wokenCells.fill(0);
+        activeNodes.fill(0);
+      } else {
+        hideMode();
+      }
+      paused=false;
+      startLoop();
+    }
+
+    function setChipaway(enabled){
+      chipawayMode=enabled;
+      el('chipawayToggle').classList.toggle('active',enabled);
+      el('chipawayPanel').classList.toggle('visible',enabled);
+    }
+
+    function toggleOverlayBrush(){
+      overlayBrushMode=!overlayBrushMode;
+      el('brushToggle').classList.toggle('active',overlayBrushMode);
+      el('brushPanel').classList.toggle('visible',overlayBrushMode);
+      if(overlayBrushMode){
+        brushCanvas.style.display='block';
+        if(savedBrushData) brushCtx.putImageData(savedBrushData,0,0);
+      } else {
+        savedBrushData=brushCtx.getImageData(0,0,width,height);
+        brushCanvas.style.display='none';
+      }
+    }
+
+    function setLSD(on,applyPreset=true){
+      const preset=on?PRESETS.lsd:PRESETS.normal;
+      lsdMode=on;
+      palette=preset.palette;
+      numColors=palette.length;
+      el('toggleLSD').classList.toggle('active',on);
+      buildSimilarity();
+      if(applyPreset){
+        tile=preset.tile;
+        el('tileSizeInput').value=tile;
+        setSlider('colorRate',preset.colorRate);
+        setSlider('darkness',Math.round(preset.darkness*100));
+        selectedPaletteColor=preset.tool;
+      } else if(selectedPaletteColor>=numColors){
+        selectedPaletteColor=TOOL_RANDOM;
+      }
+      buildPalette();
+      if(drawColor>=numColors) drawColor=numColors-1;
+      if(applyPreset){
+        initGrid(true);
+        resume();
+      }
+    }
+
+    function download(filename,href){
+      const link=document.createElement('a');
+      link.download=filename;
+      link.href=href;
+      link.click();
+    }
+
+    function bytesToBase64(bytes){
+      let text='';
+      for(let i=0;i<bytes.length;i+=0x8000) text+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+      return btoa(text);
+    }
+
+    function base64ToBytes(text){
+      return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+    }
+
+    async function pipeBytes(bytes,transform){
+      const stream=new Blob([bytes]).stream().pipeThrough(transform);
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+
+    async function packBytes(bytes){
+      if(typeof CompressionStream!=='function') return {encoding:'base64',data:bytesToBase64(bytes)};
+      return {encoding:'gzip-base64',data:bytesToBase64(await pipeBytes(bytes,new CompressionStream('gzip')))};
+    }
+
+    async function unpackBytes(packed){
+      if(Array.isArray(packed)) return Uint8Array.from(packed);
+      const bytes=base64ToBytes(packed.data);
+      return packed.encoding==='gzip-base64'?pipeBytes(bytes,new DecompressionStream('gzip')):bytes;
+    }
+
+    async function exportState(){
+      const state={
+        version:2,
+        w:width,
+        ht:height,
+        TILE:tile,
+        grid:await packBytes(activeGrid),
+        locked:await packBytes(lockedCells),
+        woken:await packBytes(wokenCells),
+        settings:{
+          mutationRate,driftSpeed,colorInterval,jitterScale,
+          stillMode,evolveAlpha,lockAlpha,bgColor,darkness,
+          symmetryMode,brushSize,selectedPaletteColor,
+          chipawayMode,chipawayRate,lsd:lsdMode
+        },
+        overlayBrush:{
+          size:overlayBrushSize,
+          color:overlayBrushColor,
+          opacity:overlayBrushOpacity,
+          canvas:brushCanvas.toDataURL()
+        }
+      };
+      const url=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
+      download(`shimmer-state-${Date.now()}.json`,url);
+      URL.revokeObjectURL(url);
+    }
+
+    function importState(file){
+      const reader=new FileReader();
+      reader.onload=async e=>{
+        try{
+          const state=JSON.parse(e.target.result);
+          if(!state.version) throw new Error('Invalid file');
+          const s=state.settings;
+          clearPhoto();
+          const [grid,locked,woken]=await Promise.all([
+            unpackBytes(state.grid),
+            unpackBytes(state.locked),
+            state.woken?unpackBytes(state.woken):null
+          ]);
+
+          tile=state.TILE||PRESETS.normal.tile;
+          el('tileSizeInput').value=tile;
+          setLSD(!!s.lsd,false);
+          setSlider('mutation',Math.round(s.mutationRate*100));
+          setSlider('drift',Math.round(s.driftSpeed*100));
+          setSlider('colorRate',Math.round((1020-s.colorInterval)/10));
+          setSlider('distortion',Math.round(s.jitterScale*100));
+          setSlider('darkness',Math.round(s.darkness*100));
+          setSlider('brush',s.brushSize);
+          setSymmetry(s.symmetryMode);
+          setSelection(s.selectedPaletteColor);
+
+          if(s.chipawayMode!==undefined){
+            setChipaway(s.chipawayMode);
+            chipawayRate=s.chipawayRate||DEFAULT_CHIPAWAY_RATE;
+            el('chipawayRate').value=(chipawayRate*100).toFixed(2);
+          }
+
+          evolveAlpha=s.evolveAlpha;
+          el('evolveAlpha').value=Math.round(evolveAlpha*100);
+          lockAlpha=s.lockAlpha;
+          el('lockAlpha').value=Math.round(lockAlpha*100);
+          setBgColor(s.bgColor);
+
+          initGrid(false);
+          if(grid.length===totalCells){
+            activeGrid.set(grid);
+            lockedCells.set(locked);
+            if(woken) wokenCells.set(woken);
+          }
+
+          if(state.overlayBrush){
+            overlayBrushSize=state.overlayBrush.size;
+            el('overlayBrushSize').value=overlayBrushSize;
+            setOverlayColor(state.overlayBrush.color);
+            overlayBrushOpacity=state.overlayBrush.opacity;
+            el('overlayBrushOpacity').value=Math.round(overlayBrushOpacity*100);
+            const img=new Image();
+            img.onload=()=>{
+              brushCtx.clearRect(0,0,width,height);
+              brushCtx.drawImage(img,0,0,width,height);
+              savedBrushData=brushCtx.getImageData(0,0,width,height);
+              brushHistory.restart();
+            };
+            img.src=state.overlayBrush.canvas;
+          }
+
+          stillMode=s.stillMode;
+          el('toggleStill').classList.toggle('active',stillMode);
+          cellHistory.restart();
+          resume();
+        }catch(err){
+          alert('Failed to load state: '+err.message);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function saveImage(requestedScale=1){
+      const scale=Math.max(1,Math.min(requestedScale,Math.floor(MAX_CANVAS_SIDE/Math.max(width,height))));
+      const out=document.createElement('canvas');
+      out.width=width*scale;
+      out.height=height*scale;
+      const outCtx=out.getContext('2d');
+      if(scale===1) outCtx.drawImage(canvas,0,0);
+      else render(outCtx,scale);
+      if(darkness>0){
+        outCtx.fillStyle=`rgba(0,0,0,${darkness})`;
+        outCtx.fillRect(0,0,out.width,out.height);
+      }
+      if(overlayBrushMode||savedBrushData) outCtx.drawImage(brushCanvas,0,0,out.width,out.height);
+      const suffix=scale>1?`-${scale}x`:'';
+      download(`shimmer${suffix}-${Date.now()}.png`,out.toDataURL('image/png'));
+    }
+
+    function beginInputDrag(e){
+      if(e.target.tagName!=='INPUT') return;
+      const touch=e.type==='touchstart';
+      drag.input=e.target;
+      drag.startY=touch?e.touches[0].clientY:e.clientY;
+      drag.startValue=parseFloat(e.target.value)||0;
+      e.target.classList.add('dragging');
+      e.preventDefault();
+      if(touch){
+        document.addEventListener('touchmove',moveInputDrag,{passive:false});
+        document.addEventListener('touchend',endInputDrag);
+        document.addEventListener('touchcancel',endInputDrag);
+      } else {
+        document.addEventListener('mousemove',moveInputDrag);
+        document.addEventListener('mouseup',endInputDrag);
+      }
+    }
+
+    function moveInputDrag(e){
+      const input=drag.input;
+      if(!input) return;
+      e.preventDefault();
+      const clientY=e.type==='touchmove'?e.touches[0].clientY:e.clientY;
+      const min=parseFloat(input.dataset.min)||0;
+      const max=parseFloat(input.dataset.max)||100;
+      const step=parseFloat(input.dataset.step)||1;
+      const decimals=parseInt(input.dataset.decimals)||0;
+      let value=drag.startValue+(drag.startY-clientY)*step*0.5;
+      value=Math.round(Math.max(min,Math.min(max,value))/step)*step;
+      input.value=decimals>0?value.toFixed(decimals):Math.round(value);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+
+    function endInputDrag(){
+      const input=drag.input;
+      if(!input) return;
+      input.classList.remove('dragging');
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+      drag.input=null;
+      document.removeEventListener('mousemove',moveInputDrag);
+      document.removeEventListener('mouseup',endInputDrag);
+      document.removeEventListener('touchmove',moveInputDrag);
+      document.removeEventListener('touchend',endInputDrag);
+      document.removeEventListener('touchcancel',endInputDrag);
+    }
+
+    function wireTouchWake(){
+      document.querySelectorAll('.controls').forEach(panel=>{
+        let timer=0;
+        const rest=()=>{
+          clearTimeout(timer);
+          timer=setTimeout(()=>panel.classList.remove('awake'),WAKE_MS);
+        };
+        panel.addEventListener('touchstart',e=>{
+          const asleep=!panel.classList.contains('awake');
+          clearTimeout(timer);
+          panel.classList.add('awake');
+          if(asleep){
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        },{capture:true,passive:false});
+        panel.addEventListener('touchend',rest);
+        panel.addEventListener('touchcancel',rest);
+      });
+    }
+
+    function wireControls(){
+      for(const key in sliders){
+        el(sliders[key].input).addEventListener('input',e=>setSlider(key,e.target.value));
+      }
+
+      bindNumber('tileSizeInput',{
+        fallback:PRESETS.normal.tile,
+        apply:v=>{tile=v;},
+        commit:()=>{initGrid(true);resume();}
+      });
+      bindNumber('evolveAlpha',{fallback:100,apply:v=>{evolveAlpha=v/100;},commit:renderIfIdle});
+      bindNumber('lockAlpha',{fallback:100,apply:v=>{lockAlpha=v/100;},commit:renderIfIdle});
+      bindNumber('overlayBrushSize',{fallback:2,apply:v=>{overlayBrushSize=v;}});
+      bindNumber('overlayBrushOpacity',{fallback:100,apply:v=>{overlayBrushOpacity=v/100;}});
+      bindNumber('chipawayRate',{fallback:0.3,float:true,decimals:2,apply:v=>{chipawayRate=v/100;}});
+      document.querySelectorAll('.mini-input').forEach(input=>{
+        input.addEventListener('mousedown',beginInputDrag);
+        input.addEventListener('touchstart',beginInputDrag,{passive:false});
+      });
+
+      el('bgColorPicker').addEventListener('input',e=>{setBgColor(e.target.value);renderIfIdle();});
+      el('bgColorBtn').onclick=()=>el('bgColorPicker').click();
+      el('overlayBrushColor').addEventListener('input',e=>setOverlayColor(e.target.value));
+      el('overlayBrushColorBtn').onclick=()=>el('overlayBrushColor').click();
+
+      document.querySelectorAll('.special-tool').forEach(s=>{
+        s.onclick=()=>toggleSelection(+s.dataset.value);
+      });
+
+      el('toggleStill').onclick=()=>setStillMode(!stillMode);
+      el('toggleLSD').onclick=()=>setLSD(!lsdMode);
+      el('brushToggle').onclick=toggleOverlayBrush;
+      el('chipawayToggle').onclick=()=>setChipaway(!chipawayMode);
+
+      el('brushUndoBtn').onclick=()=>brushHistory.undo();
+      el('brushRedoBtn').onclick=()=>brushHistory.redo();
+      el('clearBrushBtn').onclick=clearOverlayBrush;
+
+      el('btnReset').onclick=()=>{initGrid(false);resume();};
+      el('btnRandomize').onclick=()=>{randomizeColors();if(stillMode)render();};
+      el('btnSymmetry').onclick=()=>setSymmetry((symmetryMode+1)%SYMMETRY_LABELS.length);
+      el('btnSave').onclick=()=>saveImage(1);
+      el('btnSave2x').onclick=()=>saveImage(2);
+      el('btnSave4x').onclick=()=>saveImage(4);
+
+      el('exportBtn').onclick=exportState;
+      el('importBtn').onclick=()=>el('fileInput').click();
+      el('fileInput').onchange=e=>{
+        if(e.target.files[0]) importState(e.target.files[0]);
+        e.target.value='';
+      };
+      el('photoLoadBtn').onclick=()=>el('photoFileInput').click();
+      el('photoFileInput').onchange=e=>{
+        if(e.target.files[0]) loadPhoto(e.target.files[0]);
+        e.target.value='';
+      };
+      el('photoStopBtn').onclick=clearPhoto;
+      bindNumber('photoInterval',{fallback:PHOTO_INTERVAL_DEFAULT,apply:v=>{photoInterval=v;}});
+      el('flashLoadBtn').onclick=()=>el('flashFileInput').click();
+      el('flashFileInput').onchange=e=>{
+        const file=e.target.files[0];
+        if(file){
+          const reader=new FileReader();
+          reader.onload=ev=>{flashImg.src=ev.target.result;};
+          reader.readAsDataURL(file);
+        }
+        e.target.value='';
+      };
+    }
+
+    function wirePointerEvents(){
+      canvas.oncontextmenu=e=>e.preventDefault();
+
+      window.addEventListener('mousedown',e=>{
+        if(e.target.closest('.controls')||drag.input) return;
+        e.preventDefault();
+        const [x,y]=toStage(e.clientX,e.clientY);
+        if(inStage(x,y)) startDraw(x,y,e.button===2);
+      });
+      window.addEventListener('mousemove',e=>{
+        if(drag.input) return;
+        const [x,y]=toStage(e.clientX,e.clientY);
+        continueDraw(x,y);
+      });
+      window.addEventListener('mouseup',()=>{if(!drag.input) stopDraw();});
+      window.addEventListener('mouseleave',()=>{if(!drag.input) stopDraw();});
+
+      window.addEventListener('touchstart',e=>{
+        if(e.target.closest('.controls')||e.target.classList.contains('mini-input')) return;
+        e.preventDefault();
+        const [x,y]=toStage(e.touches[0].clientX,e.touches[0].clientY);
+        if(inStage(x,y)) startDraw(x,y);
+      },{passive:false});
+      window.addEventListener('touchmove',e=>{
+        if(drag.input||(!isDrawing&&!isOverlayDrawing)) return;
+        e.preventDefault();
+        const [x,y]=toStage(e.touches[0].clientX,e.touches[0].clientY);
+        continueDraw(x,y);
+      },{passive:false});
+      window.addEventListener('touchend',()=>{if(!drag.input) stopDraw();});
+      window.addEventListener('touchcancel',()=>{if(!drag.input) stopDraw();});
+    }
+
+    function wireKeyboard(){
+      window.addEventListener('keydown',e=>{
+        if(e.target.tagName==='INPUT') return;
+        switch(e.code){
+          case 'Space':
+            if(isDrawing) break;
+            e.preventDefault();
+            if(stillMode){
+              setStillMode(false);
+            } else {
+              paused=true;
+              showMode('⏸');
+            }
+            break;
+          case 'KeyS':
+            if(e.ctrlKey||e.metaKey){ e.preventDefault(); saveImage(e.shiftKey?2:1); }
+            else setStillMode(!stillMode);
+            break;
+          case 'KeyR':
+            if(!e.ctrlKey){ initGrid(false); resume(); }
+            break;
+          case 'KeyZ':
+            if(e.ctrlKey||e.metaKey){
+              e.preventDefault();
+              const history=overlayBrushMode?brushHistory:cellHistory;
+              if(e.shiftKey) history.redo(); else history.undo();
+            }
+            break;
+          case 'KeyY':
+            if(e.ctrlKey||e.metaKey){
+              e.preventDefault();
+              (overlayBrushMode?brushHistory:cellHistory).redo();
+            }
+            break;
+          case 'KeyF':
+            if(flashImg.getAttribute('src')) flashImg.style.display='block';
+            break;
+          case 'BracketLeft':
+            setSlider('brush',Math.max(1,brushSize-1));
+            break;
+          case 'BracketRight':
+            setSlider('brush',Math.min(10,brushSize+1));
+            break;
+          case 'Digit0':
+          case 'Escape':
+            setSelection(TOOL_NONE);
+            break;
+          default:
+            if(/^Digit[1-9]$/.test(e.code)){
+              const index=+e.code.slice(-1)-1;
+              if(index<numColors) setSelection(index);
+            }
+        }
+      });
+
+      window.addEventListener('keyup',e=>{
+        if(e.code==='Space'&&!isDrawing&&paused&&!stillMode){
+          e.preventDefault();
+          paused=false;
+          hideMode();
+          startLoop();
+        }
+        if(e.code==='KeyF') flashImg.style.display='none';
+      });
+    }
+
+    function wireResize(){
+      window.addEventListener('resize',()=>{
+        clearTimeout(resizeTimeout);
+        resizeTimeout=setTimeout(()=>{
+          const old=brushCtx.getImageData(0,0,width,height);
+          initGrid(false);
+          const scratch=document.createElement('canvas');
+          scratch.width=old.width;
+          scratch.height=old.height;
+          scratch.getContext('2d').putImageData(old,0,0);
+          brushCtx.clearRect(0,0,width,height);
+          brushCtx.drawImage(scratch,0,0,width,height);
+          savedBrushData=brushCtx.getImageData(0,0,width,height);
+          resume();
+        },150);
+      });
+    }
+
+    el('tileSizeInput').value=tile;
+    buildSimilarity();
+    buildPalette();
+    wireControls();
+    wireTouchWake();
+    wirePointerEvents();
+    wireKeyboard();
+    wireResize();
+    initGrid(false);
+    startLoop();
+  })();
+  </script>
+</body>
+</html>
