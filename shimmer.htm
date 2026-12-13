@@ -1,0 +1,2071 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Shimmer</title>
+  <style>
+    body,html{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;cursor:crosshair;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;touch-action:none}
+    canvas{display:block}
+    #stage{position:absolute;left:0;top:0;overflow:hidden;background:#111}
+    #brushCanvas{position:absolute;top:0;left:0;z-index:10000;pointer-events:none;display:none}
+    #dimOverlay{position:absolute;top:0;left:0;width:100%;height:100%;background:#000;opacity:0.4;pointer-events:none;z-index:9999}
+    #flashOverlayImg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:100%;max-height:100%;z-index:100003;pointer-events:none;display:none}
+    #fileInput,#flashFileInput,#photoFileInput{display:none}
+
+    .controls{position:absolute;z-index:100001;display:flex;flex-direction:column;gap:2px;width:160px;padding:8px;background:rgba(0,0,0,0.6);border-radius:6px;border:1px solid rgba(255,255,255,0.15);opacity:0.15;transition:opacity 0.3s ease,background 0.3s ease;color:rgba(255,255,255,0.9);user-select:none;box-sizing:border-box}
+    .controls.awake{opacity:1;background:rgba(0,0,0,0.85)}
+    @media (hover:hover){.controls:hover{opacity:1;background:rgba(0,0,0,0.85)}}
+    .controls:has(:focus-visible){opacity:1;background:rgba(0,0,0,0.85)}
+    .controls-left,.controls-right{bottom:10px;max-height:calc(100% - 20px);overflow-y:auto;scrollbar-width:thin;touch-action:pan-y}
+    .controls-left{left:10px}
+    .controls-right{right:10px;width:clamp(160px,calc(100% - 182px),176px)}
+    .color-options{display:flex;gap:4px;margin:-4px 0 6px}
+    .color-options button{flex:1;border:1px solid #ffffff2b;border-radius:4px;font:600 10px/1.3 "Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:6px 1px;cursor:pointer;background:#ffffff0d;color:#ccc}
+    .color-options button:hover{background:#ffffff26}
+    .color-options button[aria-pressed="true"]{border-color:#61d6ec;background:#144e60;color:#fff}
+    .color-options button[aria-pressed="true"]:hover{background:#19637a}
+    .color-options button:focus-visible{outline:1px solid white;outline-offset:1px}
+    .frequency-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:4px 3px;margin:0;padding-bottom:6px;border-bottom:1px solid #ffffff25}
+    .frequency-options .label-line{grid-column:span 2}
+    .frequency-options button{min-width:0;padding:5px 0}
+    .frequency-options button::first-letter{text-decoration:underline;text-underline-offset:2px}
+    .frequency-options strong{display:block;margin-top:3px;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}
+    #btnManual{padding:3px 0;font-size:9px}
+    .frequency-band{display:grid;grid-template-columns:1fr auto;min-width:0;color:#bbb;font:9px/1 monospace}
+    .frequency-band button,.frequency-band input{grid-column:1/-1}
+    .frequency-band:has([aria-pressed="true"]){color:#79e7ff}
+
+    .stats{align-self:flex-start;font-size:14px;color:#fff;font-family:monospace;font-weight:bold;text-shadow:0 0 12px rgba(0,200,255,0.9),0 0 24px rgba(0,200,255,0.5);padding:6px 8px;background:linear-gradient(135deg,rgba(0,80,120,0.5),rgba(0,40,80,0.5));border-radius:6px;letter-spacing:0.5px;border:1px solid rgba(0,200,255,0.3);white-space:nowrap}
+    .cell-count{font-size:9px;color:rgba(255,255,255,0.5);margin-top:6px;font-family:monospace;text-align:center;letter-spacing:0.5px}
+    .help-text{font-size:8px;color:rgba(255,255,255,0.4);margin-top:4px;line-height:1.3}
+
+    .control-row{display:flex;flex-direction:column;margin-bottom:2px}
+    .label-line{display:flex;justify-content:space-between;align-items:baseline;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.6)}
+    .val-display{font-family:monospace;color:#fff;font-size:10px}
+    input[type=range]{width:100%;cursor:pointer;-webkit-appearance:none;background:rgba(255,255,255,0.2);border-radius:2px;height:3px;outline:none;margin:4px 0}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;background:#ddd;border-radius:50%;border:1px solid rgba(0,0,0,0.5);transition:background .2s,transform .2s;box-shadow:0 1px 2px rgba(0,0,0,0.3)}
+    input[type=range]::-webkit-slider-thumb:hover{background:#fff;transform:scale(1.1)}
+    input[type=range]::-moz-range-thumb{width:12px;height:12px;background:#ddd;border:none;border-radius:50%}
+    input[type=range]::-moz-range-track{background:rgba(255,255,255,0.2);border-radius:2px;height:3px}
+    .frequency-band input[type=range]{min-width:0;height:20px;margin:0;touch-action:none;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat;color:inherit}
+    .frequency-band input:focus-visible{outline:1px solid #fff}
+    .frequency-band input::-webkit-slider-thumb{width:9px;height:11px;border-radius:3px;background:currentColor}
+    .frequency-band input::-moz-range-thumb{width:8px;height:10px;border-radius:3px;background:currentColor}
+    .frequency-band input::-moz-range-track{background:transparent}
+
+    .toggle-row{display:flex;align-items:center;justify-content:space-between;margin:6px 0;padding:4px 0}
+    .toggle-label{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:rgba(255,255,255,0.6)}
+    .toggle-switch{position:relative;width:44px;height:22px;background:rgba(255,255,255,0.15);border-radius:11px;cursor:pointer;transition:background 0.3s;border:1px solid rgba(255,255,255,0.2)}
+    .toggle-switch.active{background:rgba(80,180,120,0.6);border-color:rgba(80,180,120,0.8)}
+    .toggle-switch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;background:#aaa;border-radius:50%;transition:transform 0.3s ease,background 0.3s;box-shadow:0 1px 3px rgba(0,0,0,0.4)}
+    .toggle-switch:hover::after{background:#ccc}
+    .toggle-switch.active::after{transform:translateX(22px);background:#fff}
+
+    .btn-row{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
+    .btn{flex:1;min-width:calc(50% - 2px);padding:4px 6px;font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:3px;color:rgba(255,255,255,0.8);cursor:pointer;transition:all .2s}
+    .btn:hover{background:rgba(255,255,255,0.2);color:#fff}
+    .btn:active{transform:scale(0.96)}
+    .btn.active{background:rgba(255,255,255,0.25);border-color:rgba(255,255,255,0.5)}
+    .small-btn{font-size:8px;padding:3px 6px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:3px;color:rgba(255,255,255,0.8);cursor:pointer}
+    .small-btn:hover{background:rgba(255,255,255,0.2)}
+    .small-btn.danger{background:rgba(255,100,100,0.2);border-color:rgba(255,100,100,0.4)}
+    .small-btn.danger:hover{background:rgba(255,100,100,0.4)}
+
+    .palette-container{display:flex;gap:3px;margin-top:4px}
+    .tool-column{display:flex;flex-direction:column;gap:2px}
+    .color-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;flex:1}
+    .color-grid .palette-swatch{width:auto}
+    .palette-swatch{width:14px;height:14px;border-radius:2px;cursor:pointer;border:2px solid transparent;transition:all .2s;box-shadow:0 1px 2px rgba(0,0,0,0.3)}
+    .palette-swatch:hover{transform:scale(1.15);z-index:1}
+    .palette-swatch.active{border-color:#f0f;transform:scale(1.1)}
+    .palette-swatch.special-tool{display:flex;align-items:center;justify-content:center;font-size:9px;background:rgba(255,255,255,0.15);line-height:1}
+    .palette-swatch.special-tool.active{border-color:#fff}
+
+    .tool-row{display:flex;gap:4px;align-items:center}
+    .tool-toggle{font-size:16px;cursor:pointer;padding:4px;border-radius:4px;transition:all .2s;opacity:0.6}
+    .tool-toggle:hover{opacity:1;background:rgba(255,255,255,0.1)}
+    .tool-toggle.active{opacity:1;background:rgba(255,180,100,0.3)}
+    .tool-toggle.chipaway-toggle.active{background:rgba(100,200,100,0.3)}
+
+    .advanced-panel{margin-top:6px;padding:6px;background:rgba(40,60,80,0.5);border-radius:4px;border:1px solid rgba(0,200,255,0.2)}
+    .brush-panel{display:none;margin-top:6px;padding:6px;background:rgba(80,60,40,0.5);border-radius:4px;border:1px solid rgba(255,180,100,0.3)}
+    .brush-panel.visible{display:block}
+    .chipaway-panel{display:none;margin-top:6px;padding:6px;background:rgba(60,80,60,0.5);border-radius:4px;border:1px solid rgba(100,200,100,0.3)}
+    .chipaway-panel.visible{display:block}
+    #chipawayRate{width:46px}
+    .brush-btn-row{display:flex;gap:3px;margin-top:4px}
+    .brush-btn-row .small-btn{flex:1;text-align:center}
+    .io-section{margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1)}
+    .io-btn-row{display:flex;gap:4px}
+    .io-btn-row .small-btn{flex:1;text-align:center}
+
+    .mini-controls{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+    .mini-control{display:flex;flex-direction:column;align-items:center;gap:1px}
+    .mini-label{font-size:7px;color:rgba(255,255,255,0.5);text-transform:uppercase;letter-spacing:0.3px;text-align:center;line-height:1}
+    .mini-input{width:36px;height:18px;padding:1px 3px;font-size:10px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:2px;color:#fff;text-align:center;font-family:monospace;cursor:ns-resize}
+    .mini-input:focus{outline:none;border-color:rgba(0,200,255,0.5);background:rgba(255,255,255,0.15)}
+    .mini-input.dragging{border-color:rgba(255,200,100,0.8);background:rgba(255,200,100,0.2)}
+    .color-picker-wrap{position:relative}
+    .color-picker-btn{width:36px;height:18px;border-radius:2px;cursor:pointer;border:1px solid rgba(255,255,255,0.3)}
+    .color-picker-btn:hover{border-color:rgba(255,255,255,0.6)}
+    .color-picker-hidden{position:absolute;opacity:0;width:36px;height:18px;cursor:pointer}
+
+    .mode-indicator{position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:6px 10px;background:rgba(0,0,0,0.7);border-radius:4px;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;display:flex;align-items:center;justify-content:center;z-index:100002}
+    .mode-indicator.visible{opacity:1}
+    .mode-indicator .color-swatch{width:24px;height:24px;border-radius:4px;border:2px solid rgba(255,255,255,0.3);box-shadow:0 2px 8px rgba(0,0,0,0.4)}
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div class="mode-indicator" id="modeIndicator"></div>
+
+    <div class="controls controls-left">
+      <div class="stats" id="stats">FPS: --</div>
+      <div class="advanced-panel">
+        <div class="mini-controls">
+          <div class="mini-control"><span class="mini-label">Tile Size</span><input type="text" class="mini-input" id="tileSizeInput" value="26" data-min="8" data-max="100" data-step="1"></div>
+          <div class="mini-control"><span class="mini-label">BG Color</span><div class="color-picker-wrap"><input type="color" class="color-picker-hidden" id="bgColorPicker" value="#808080"><div class="color-picker-btn" id="bgColorBtn" style="background:#808080"></div></div></div>
+          <div class="mini-control"><span class="mini-label">Evolve α</span><input type="text" class="mini-input" id="evolveAlpha" value="100" data-min="0" data-max="100" data-step="1"></div>
+          <div class="mini-control"><span class="mini-label">Locked α</span><input type="text" class="mini-input" id="lockAlpha" value="100" data-min="0" data-max="100" data-step="1"></div>
+        </div>
+        <div class="io-section">
+          <div class="io-btn-row">
+            <button class="small-btn" id="exportBtn">📤 Export</button>
+            <button class="small-btn" id="importBtn">📥 Load</button>
+            <button class="small-btn" id="flashLoadBtn" title="Press F to show">🎇 Flash</button>
+          </div>
+          <input type="file" id="fileInput" accept=".json">
+          <input type="file" id="flashFileInput" accept="image/*">
+        </div>
+        <div class="io-section">
+          <div class="io-btn-row">
+            <button class="small-btn" id="photoLoadBtn" title="Load a photo that melts away">🖼 Photo</button>
+            <button class="small-btn danger" id="photoStopBtn" title="Stop reloading the photo">✖ Stop</button>
+          </div>
+          <div class="mini-controls">
+            <div class="mini-control"><span class="mini-label" title="Seconds between photo reloads (0 = never)">Reload s</span><input type="text" class="mini-input" id="photoInterval" value="20" data-min="0" data-max="600" data-step="5"></div>
+          </div>
+          <input type="file" id="photoFileInput" accept="image/*">
+        </div>
+      </div>
+      <div class="toggle-row"><span class="toggle-label">Still</span><div class="toggle-switch" id="toggleStill"></div></div>
+      <div class="toggle-row"><span class="toggle-label">LSD</span><div class="toggle-switch" id="toggleLSD"></div></div>
+      <div class="color-options" role="group" aria-label="Color and brightness">
+        <button type="button" id="btnStrobeless" aria-pressed="true" title="Automatically adjust Darkness to keep overall brightness steady" hidden>Strobeless</button>
+        <button type="button" id="btnSmoothed" aria-pressed="true" title="Fade between colors. Turn off for instant changes.">Smoothed</button>
+      </div>
+      <div class="control-row"><div class="label-line"><span>Mutation</span><span id="vMut" class="val-display">18%</span></div><input type="range" id="mutationSlider" min="0" max="100" value="18"></div>
+      <div class="control-row"><div class="label-line"><span>Darkness</span><span id="vDim" class="val-display">40%</span></div><input type="range" id="dimSlider" min="0" max="99" value="40"></div>
+      <div class="control-row"><div class="label-line"><span>Drift</span><span id="vDrift" class="val-display">5%</span></div><input type="range" id="driftSlider" min="0" max="100" value="5"></div>
+      <div class="control-row"><div class="label-line"><label for="colorRateSlider">Color Rate</label><span id="vColor" class="val-display">96</span></div><input type="range" id="colorRateSlider" min="1" max="100" step="0.5" value="96"></div>
+      <div class="control-row"><div class="label-line"><span>Distortion</span><span id="vDist" class="val-display">35%</span></div><input type="range" id="distortSlider" min="0" max="300" value="35"></div>
+    </div>
+
+    <div class="controls controls-right">
+      <div class="color-options frequency-options" role="group" aria-label="Color steps per second">
+        <span class="label-line" id="stepLabel">Color steps</span>
+        <button type="button" id="btnManual" aria-pressed="true" aria-keyshortcuts="M" title="M · Restore the manual Color Rate">Manual</button>
+        <div class="frequency-band">
+          <button type="button" id="btnTheta" aria-pressed="false" aria-keyshortcuts="T" title="T · Theta 4–8 Hz">Theta<strong id="vTheta">5 Hz</strong></button>
+          <input type="range" id="thetaHz" min="4" max="8" step="0.1" value="5" aria-label="Theta frequency in Hz">
+          <span aria-hidden="true">4</span><span aria-hidden="true">8</span>
+        </div>
+        <div class="frequency-band">
+          <button type="button" id="btnAlpha" aria-pressed="false" aria-keyshortcuts="A" title="A · Alpha 8–12 Hz">Alpha<strong id="vAlpha">10 Hz</strong></button>
+          <input type="range" id="alphaHz" min="8" max="12" step="0.1" value="10" aria-label="Alpha frequency in Hz">
+          <span aria-hidden="true">8</span><span aria-hidden="true">12</span>
+        </div>
+        <div class="frequency-band">
+          <button type="button" id="btnGamma" aria-pressed="false" aria-keyshortcuts="G" title="G · Gamma 30–70 Hz">Gamma<strong id="vGamma">40 Hz</strong></button>
+          <input type="range" id="gammaHz" min="30" max="70" step="1" value="40" aria-label="Gamma frequency in Hz">
+          <span aria-hidden="true">30</span><span aria-hidden="true">70</span>
+        </div>
+      </div>
+      <div class="tool-row">
+        <div class="tool-toggle" id="brushToggle" title="Overlay Brush">🪶</div>
+        <div class="tool-toggle chipaway-toggle" id="chipawayToggle" title="Chip Away">🧊</div>
+      </div>
+      <div class="brush-panel" id="brushPanel">
+        <div class="mini-controls">
+          <div class="mini-control"><span class="mini-label">Size</span><input type="text" class="mini-input" id="overlayBrushSize" value="2" data-min="1" data-max="100" data-step="1"></div>
+          <div class="mini-control"><span class="mini-label">Color</span><div class="color-picker-wrap"><input type="color" class="color-picker-hidden" id="overlayBrushColor" value="#808080"><div class="color-picker-btn" id="overlayBrushColorBtn" style="background:#808080"></div></div></div>
+          <div class="mini-control"><span class="mini-label">Opacity</span><input type="text" class="mini-input" id="overlayBrushOpacity" value="100" data-min="0" data-max="100" data-step="1"></div>
+        </div>
+        <div class="brush-btn-row">
+          <button class="small-btn" id="brushUndoBtn">↶ Undo</button>
+          <button class="small-btn" id="brushRedoBtn">↷ Redo</button>
+          <button class="small-btn danger" id="clearBrushBtn">Clear</button>
+        </div>
+      </div>
+      <div class="chipaway-panel" id="chipawayPanel">
+        <div class="mini-controls">
+          <div class="mini-control"><label class="mini-label" for="chipawayRate">Rate %</label><input type="text" class="mini-input" id="chipawayRate" value="10.00" data-min="0.01" data-max="100" data-step="0.1" data-decimals="2" title="Drag up or down to set the rate from 0.01% to 100%"></div>
+        </div>
+      </div>
+      <div class="control-row"><div class="label-line"><span>Brush</span><span id="vBrush" class="val-display">1</span></div><input type="range" id="brushSlider" min="1" max="10" value="1"></div>
+      <div class="palette-container">
+        <div class="tool-column">
+          <div class="palette-swatch special-tool" data-value="-2" title="Wake/Unfreeze">🌌</div>
+          <div class="palette-swatch special-tool" data-value="-3" title="Random Color">🎰</div>
+        </div>
+        <div class="color-grid" id="palette"></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btnReset">Reset</button>
+        <button class="btn" id="btnRandomize">Randomize</button>
+        <button class="btn" id="btnSymmetry">Sym: Off</button>
+        <button class="btn" id="btnSave">Save</button>
+        <button class="btn" id="btnSave2x" title="Ctrl+Shift+S">Save 2×</button>
+        <button class="btn" id="btnSave4x">Save 4×</button>
+      </div>
+      <div class="help-text">Click+drag: paint • Right-click: erase<br>Space: pause • Ctrl+S: save • R: reset • F: flash</div>
+      <div class="cell-count" id="cellCount">-- cells</div>
+    </div>
+
+    <img id="flashOverlayImg">
+    <div id="dimOverlay"></div>
+    <canvas id="canvas"></canvas>
+    <canvas id="brushCanvas"></canvas>
+  </div>
+
+  <script>
+  (function(){
+    const el=id=>document.getElementById(id);
+
+    const COS45=0.70710678, BATCH_LIMIT=1800, MAX_CANVAS_SIDE=16384, WAKE_MS=4000;
+    const DEFAULT_CHIPAWAY_RATE=0.10, PHOTO_INTERVAL_DEFAULT=20, PHOTO_REVEAL_FRAMES=45, PHOTO_SEED_FRACTION=0.0025;
+    const IS_MOBILE=matchMedia('(pointer: coarse)').matches;
+    const TOOL_NONE=-1, TOOL_WAKE=-2, TOOL_RANDOM=-3;
+    const DX=[0,-1,-1,-1,0,1,1,1], DY=[-1,-1,0,1,1,1,0,-1];
+    const SYMMETRY_LABELS=['Off','H','4','8'];
+    const POW25_7=6103515625;
+
+    const PALETTE_GRAY=Array.from({length:16},(_,i)=>{const h=(i*17).toString(16).padStart(2,'0');return '#'+h+h+h;});
+    const PALETTE_LSD=['#000000','#FFFFFF','#00FF00','#FF00FF','#FFFF00','#0000FF','#FF0000','#00FFFF','#FF8000','#007FFF','#80FF00','#7F00FF','#008080','#FF7F7F'];
+    const MAX_COLORS=Math.max(PALETTE_GRAY.length,PALETTE_LSD.length);
+    const PRESETS={
+      normal:{palette:PALETTE_GRAY,tile:IS_MOBILE?14:26,colorRate:96,darkness:0.4,distortion:35,tool:TOOL_RANDOM},
+      lsd:{palette:PALETTE_LSD,tile:IS_MOBILE?14:28,colorRate:52,darkness:0.54,distortion:83,tool:TOOL_NONE}
+    };
+    const colorIntervalFor=rate=>1020-rate*10;
+    const colorRateFor=ms=>(1020-ms)/10;
+    const manualFrequency={id:'manual',button:el('btnManual'),code:'KeyM'};
+    const bands=['Theta','Alpha','Gamma'].map(name=>{
+      const id=name.toLowerCase();
+      return {id,button:el('btn'+name),code:'Key'+name[0],slider:el(id+'Hz'),label:el('v'+name)};
+    });
+    const frequencies=[manualFrequency,...bands];
+
+    const stage=el('stage'), brushCanvas=el('brushCanvas');
+    let canvas=el('canvas'), ctx=null, gpu=null;
+    const dimOverlay=el('dimOverlay'), modeIndicator=el('modeIndicator'), flashImg=el('flashOverlayImg');
+    const fpsLabel=el('stats'), cellCountLabel=el('cellCount'), paletteRow=el('palette');
+    const brushCtx=brushCanvas.getContext('2d');
+
+    const paletteCache=new Map();
+    let colorChoices;
+    // Batch triangles by their previous and next colors, with one link per cell.
+    const mainHeads=new Int32Array(MAX_COLORS*MAX_COLORS);
+    const lockedHeads=new Int32Array(MAX_COLORS*MAX_COLORS);
+    let nextInBatch, paletteRGB, colorMix=1;
+    let visibleTiles, visibleTileCount, movingNodes, movingCount;
+    let batchesDirty=true, batchesLayered=false, hasWoken=false, lastFrameTime=null;
+
+    let palette=PRESETS.normal.palette, numColors=palette.length, lsdMode=false;
+    let tile=PRESETS.normal.tile;
+    let width,height,centerX,centerY,radius,gridW,gridH,totalCells;
+    let activeGrid,prevGrid,neighborLUT,cellNodes,lockedCells,wokenCells;
+    let nodePositions,nodeTargets,activeNodes,nodeCount,hMidStart,vMidStart,centerStart;
+    let nodeBaseX=0,nodeBaseY=0;
+
+    let mutationRate=0.18, driftSpeed=0.05, jitterScale=PRESETS.normal.distortion/100;
+    let manualColorRate=PRESETS.normal.colorRate, activeFrequency=manualFrequency, frequencyHz=0;
+    let colorInterval=colorIntervalFor(manualColorRate), darkness=PRESETS.normal.darkness;
+    let rateStart=null, rateSteps=0;
+    let evolveAlpha=1, lockAlpha=1, bgColor='#808080';
+    let paused=false, stillMode=false, rafId=0, lastColorTime=null, resizeTimeout=0;
+    let frames=0, lastFpsTime=0, paintFrame=0;
+
+    let isDrawing=false, isErasing=false, isWaking=false, isRandomPaint=false, drawColor=0, lastX=0, lastY=0;
+    let brushSize=1, symmetryMode=0, selectedPaletteColor=PRESETS.normal.tool;
+    let chipawayMode=true, chipawayRate=DEFAULT_CHIPAWAY_RATE;
+    let photoImage=null, photoPixels=null, photoPixelsKey='', photoReveal=null, photoInterval=PHOTO_INTERVAL_DEFAULT, lastPhotoTime=0;
+    let paletteLabs=[];
+    const scratchLab=new Float64Array(3);
+    let overlayBrushMode=false, overlayBrushSize=2, overlayBrushColor='#808080', overlayBrushOpacity=1;
+    let isOverlayDrawing=false, overlayLastX=0, overlayLastY=0, savedBrushData=null;
+    const drag={input:null,startY:0,startValue:0};
+
+    function createHistory(max,capture,restore){
+      let stack=[], index=-1;
+      return {
+        restart(){
+          stack=[capture()];
+          index=0;
+        },
+        push(){
+          if(index<stack.length-1) stack=stack.slice(0,index+1);
+          stack.push(capture());
+          if(stack.length>max) stack.shift();
+          index=stack.length-1;
+        },
+        undo(){
+          if(index>0) restore(stack[--index]);
+        },
+        redo(){
+          if(index<stack.length-1) restore(stack[++index]);
+        }
+      };
+    }
+
+    const cellHistory=createHistory(50,
+      ()=>({grid:activeGrid.slice(),locked:lockedCells.slice()}),
+      s=>{activeGrid.set(s.grid);prevGrid.set(s.grid);lockedCells.set(s.locked);batchesDirty=true;render();});
+    const brushHistory=createHistory(30,
+      ()=>brushCtx.getImageData(0,0,width,height),
+      data=>brushCtx.putImageData(data,0,0));
+
+    const LINEAR=Float64Array.from({length:256},(_,i)=>{const c=i/255;return c>.04045?Math.pow((c+.055)/1.055,2.4):c/12.92;});
+    const labCurve=t=>t>.008856?Math.pow(t,1/3):7.787*t+16/116;
+
+    function rgbToLab(R,G,B,out){
+      const r=LINEAR[R], g=LINEAR[G], b=LINEAR[B];
+      const x=labCurve((r*.4124+g*.3576+b*.1805)/.9505);
+      const y=labCurve(r*.2126+g*.7152+b*.0722);
+      const z=labCurve((r*.0193+g*.1192+b*.9503)/1.0888);
+      out[0]=116*y-16;
+      out[1]=500*(x-y);
+      out[2]=200*(y-z);
+      return out;
+    }
+
+    function srgbToLab(hex){
+      const v=parseInt(hex.slice(1),16);
+      return rgbToLab((v>>16)&255,(v>>8)&255,v&255,[0,0,0]);
+    }
+
+    function deltaE2000(c1,c2){
+      const [L1,a1,b1]=c1, [L2,a2,b2]=c2;
+      const C1=Math.hypot(a1,b1), C2=Math.hypot(a2,b2), Cb=(C1+C2)/2;
+      const G=.5*(1-Math.sqrt(Math.pow(Cb,7)/(Math.pow(Cb,7)+POW25_7)));
+      const a1p=(1+G)*a1, a2p=(1+G)*a2, C1p=Math.hypot(a1p,b1), C2p=Math.hypot(a2p,b2);
+      let h1p=Math.atan2(b1,a1p)*180/Math.PI, h2p=Math.atan2(b2,a2p)*180/Math.PI;
+      if(h1p<0) h1p+=360;
+      if(h2p<0) h2p+=360;
+      let dhp=h2p-h1p;
+      if(C1p*C2p){ if(dhp>180) dhp-=360; else if(dhp<-180) dhp+=360; } else dhp=0;
+      const dHp=2*Math.sqrt(C1p*C2p)*Math.sin(dhp*Math.PI/360), Lbp=(L1+L2)/2, Cbp=(C1p+C2p)/2;
+      let hbp=h1p+h2p;
+      if(C1p*C2p){ hbp/=2; if(Math.abs(h1p-h2p)>180) hbp+=hbp<180?180:-180; }
+      const T=1-.17*Math.cos((hbp-30)*Math.PI/180)+.24*Math.cos(2*hbp*Math.PI/180)+.32*Math.cos((3*hbp+6)*Math.PI/180)-.2*Math.cos((4*hbp-63)*Math.PI/180);
+      const Sl=1+.015*Math.pow(Lbp-50,2)/Math.sqrt(20+Math.pow(Lbp-50,2)), Sc=1+.045*Cbp, Sh=1+.015*Cbp*T;
+      const Rt=-Math.sin(2*30*Math.exp(-Math.pow((hbp-275)/25,2))*Math.PI/180)*2*Math.sqrt(Math.pow(Cbp,7)/(Math.pow(Cbp,7)+POW25_7));
+      const dL=(L2-L1)/Sl, dC=(C2p-C1p)/Sc, dH=dHp/Sh;
+      return Math.sqrt(dL*dL+dC*dC+dH*dH+Rt*dC*dH);
+    }
+
+    function buildSimilarity(){
+      const n=numColors;
+      paletteLabs=palette.map(srgbToLab);
+      paletteRGB=palette.map(hex=>{
+        const rgb=parseInt(hex.slice(1),16);
+        return [rgb>>16,(rgb>>8)&255,rgb&255];
+      });
+      if(paletteCache.has(palette)){
+        colorChoices=paletteCache.get(palette);
+        return;
+      }
+      // Precompute the exact three choices for every neighborhood. The extra
+      // third-neighbor value covers the grid boundary. Ties retain palette order.
+      const dist=new Float32Array(n*n);
+      for(let i=0;i<n;i++){
+        for(let j=0;j<n;j++) dist[i*n+j]=deltaE2000(paletteLabs[i],paletteLabs[j]);
+      }
+      colorChoices=new Uint8Array(n*n*(n+1)*n*3);
+      const scores=new Float64Array(4), best=new Uint8Array(4);
+      let ptr=0;
+      for(let a=0;a<n;a++) for(let b=0;b<n;b++) for(let d=0;d<=n;d++){
+        scores.fill(Infinity);
+        for(let c=0;c<n;c++){
+          const row=c*n;
+          const s=dist[row+a]+dist[row+b]+(d===n?0:dist[row+d]);
+          if(s>=scores[3]) continue;
+          let k=3;
+          while(k>0&&s<scores[k-1]){
+            scores[k]=scores[k-1]; best[k]=best[k-1]; k--;
+          }
+          scores[k]=s; best[k]=c;
+        }
+        for(let cur=0;cur<n;cur++){
+          let k=0;
+          for(let j=0;j<3;j++){
+            if(best[k]===cur) k++;
+            colorChoices[ptr++]=best[k++];
+          }
+        }
+      }
+      paletteCache.set(palette,colorChoices);
+    }
+
+    function sizeStage(){
+      const side=Math.max(1,Math.floor(Math.min(innerWidth,innerHeight)));
+      const W=lsdMode?Math.max(1,Math.floor(innerWidth)):side;
+      const H=lsdMode?Math.max(1,Math.floor(innerHeight)):side;
+      stage.style.width=W+'px';
+      stage.style.height=H+'px';
+      stage.style.left=Math.floor((innerWidth-W)/2)+'px';
+      stage.style.top=Math.floor((innerHeight-H)/2)+'px';
+      return [W,H];
+    }
+
+    function toStage(clientX,clientY){
+      const r=stage.getBoundingClientRect();
+      return [clientX-r.left,clientY-r.top];
+    }
+
+    function inStage(x,y){
+      return x>=0&&y>=0&&x<width&&y<height;
+    }
+
+    function locateNode(i){
+      if(i<hMidStart){
+        nodeBaseX=((i%(gridW+1))-radius)*tile;
+        nodeBaseY=(((i/(gridW+1))|0)-radius)*tile;
+        return false;
+      }
+      if(i<vMidStart){
+        const l=i-hMidStart;
+        nodeBaseX=((l%gridW)-radius+.5)*tile;
+        nodeBaseY=(((l/gridW)|0)-radius)*tile;
+        return false;
+      }
+      if(i<centerStart){
+        const l=i-vMidStart;
+        nodeBaseX=((l%(gridW+1))-radius)*tile;
+        nodeBaseY=(((l/(gridW+1))|0)-radius+.5)*tile;
+        return false;
+      }
+      const l=i-centerStart;
+      nodeBaseX=((l%gridW)-radius+.5)*tile;
+      nodeBaseY=(((l/gridW)|0)-radius+.5)*tile;
+      return true;
+    }
+
+    function initGrid(keepBrush=false){
+      const savedBrush=keepBrush&&width&&height?brushCtx.getImageData(0,0,width,height):null;
+      const [W,H]=sizeStage();
+      if(width!==W||height!==H) softwareFrame=null;
+      width=canvas.width=brushCanvas.width=W;
+      height=canvas.height=brushCanvas.height=H;
+      centerX=width>>1;
+      centerY=height>>1;
+      radius=((Math.sqrt(width*width+height*height)/tile)>>1)+2;
+      gridW=gridH=radius<<1;
+      totalCells=gridW*gridH*8;
+
+      activeGrid=new Uint8Array(totalCells);
+      prevGrid=new Uint8Array(totalCells);
+      nextInBatch=new Int32Array(totalCells);
+      colorMix=1;
+      lockedCells=new Uint8Array(totalCells);
+      wokenCells=new Uint8Array(totalCells);
+      neighborLUT=new Int32Array(totalCells*3);
+      cellNodes=new Int32Array(totalCells*3);
+
+      hMidStart=(gridW+1)*(gridH+1);
+      vMidStart=hMidStart+gridW*(gridH+1);
+      centerStart=vMidStart+(gridW+1)*gridH;
+      nodeCount=centerStart+gridW*gridH;
+      // Each texel holds one shared vertex. Pad only the last row for WebGL.
+      nodePositions=new Float32Array(Math.ceil(nodeCount/1024)*1024*2);
+      nodeTargets=new Float32Array(nodeCount*2);
+      activeNodes=new Uint8Array(nodeCount);
+
+      const jitter=tile*jitterScale;
+      for(let i=0;i<nodeCount;i++){
+        const isCenter=locateNode(i), px=i<<1, py=px|1;
+        const rx=nodeBaseX*COS45-nodeBaseY*COS45+centerX, ry=nodeBaseX*COS45+nodeBaseY*COS45+centerY;
+        if(isCenter){
+          nodePositions[px]=nodeTargets[px]=rx;
+          nodePositions[py]=nodeTargets[py]=ry;
+        } else {
+          nodePositions[px]=rx+(Math.random()-.5)*jitter;
+          nodePositions[py]=ry+(Math.random()-.5)*jitter;
+          nodeTargets[px]=rx+(Math.random()-.5)*jitter;
+          nodeTargets[py]=ry+(Math.random()-.5)*jitter;
+        }
+      }
+
+      const corner=(x,y)=>y*(gridW+1)+x;
+      const hMid=(x,y)=>hMidStart+y*gridW+x;
+      const vMid=(x,y)=>vMidStart+y*(gridW+1)+x;
+      for(let ty=0;ty<gridH;ty++){
+        for(let tx=0;tx<gridW;tx++){
+          const base=(ty*gridW+tx)*8, center=centerStart+ty*gridW+tx;
+          const ring=[hMid(tx,ty),corner(tx+1,ty),vMid(tx+1,ty),corner(tx+1,ty+1),hMid(tx,ty+1),corner(tx,ty+1),vMid(tx,ty),corner(tx,ty)];
+          for(let tri=0;tri<8;tri++){
+            const i=base+tri, nB=i*3, nx=tx+DX[tri], ny=ty+DY[tri];
+            activeGrid[i]=(Math.random()*numColors)|0;
+            neighborLUT[nB]=base+((tri+1)&7);
+            neighborLUT[nB+1]=base+((tri+7)&7);
+            neighborLUT[nB+2]=(nx>=0&&nx<gridW&&ny>=0&&ny<gridH)?(ny*gridW+nx)*8+((tri+4)&7):-1;
+            cellNodes[nB]=center;
+            cellNodes[nB+1]=ring[(9-tri)&7];
+            cellNodes[nB+2]=ring[(8-tri)&7];
+          }
+        }
+      }
+
+      // Centers never move. Even with 300% distortion, no corner can move
+      // farther than 1.5 tiles per axis from its original position.
+      const margin=(COS45+1.5)*tile+1;
+      visibleTiles=new Uint32Array(gridW*gridH);
+      movingNodes=new Uint32Array(centerStart);
+      visibleTileCount=movingCount=0;
+      for(let i=centerStart;i<nodeCount;i++){
+        const x=nodePositions[i*2],y=nodePositions[i*2+1];
+        if(x < -margin||y < -margin||x>width+margin||y>height+margin) continue;
+        const base=(i-centerStart)*8;
+        visibleTiles[visibleTileCount++]=base;
+        for(let j=base;j<base+8;j++) activeNodes[cellNodes[j*3+1]]=1;
+      }
+      for(let i=0;i<centerStart;i++) if(activeNodes[i]) movingNodes[movingCount++]=i;
+      activeNodes.fill(0);
+
+      prevGrid.set(activeGrid);
+      batchesDirty=true;
+      hasWoken=false;
+      if(gpu) gpu.resize();
+      if(savedBrush) brushCtx.putImageData(savedBrush,0,0);
+      brushHistory.restart();
+      cellHistory.restart();
+      cellCountLabel.textContent=`${totalCells.toLocaleString()} cells`;
+      photoReveal=null;
+      startPhotoReload();
+    }
+
+    function wakeCell(i){
+      hasWoken=batchesDirty=true;
+      const nB=i*3;
+      lockedCells[i]=0;
+      wokenCells[i]=1;
+      activeNodes[cellNodes[nB]]=activeNodes[cellNodes[nB+1]]=activeNodes[cellNodes[nB+2]]=1;
+    }
+
+    function driftNodes(dt=1){
+      meterFrame++;
+      // Keep the same 60 Hz drift speed on faster displays and across frame drops.
+      const ease=1-Math.pow(1-(.005+driftSpeed*.08),dt);
+      const prob=1-Math.pow(1-(.005+driftSpeed*.05),dt), jitter=tile*jitterScale;
+      for(let k=0;k<movingCount;k++){
+        const i=movingNodes[k];
+        if(stillMode&&!activeNodes[i]) continue;
+        const px=i<<1, py=px|1;
+        nodePositions[px]+=(nodeTargets[px]-nodePositions[px])*ease;
+        nodePositions[py]+=(nodeTargets[py]-nodePositions[py])*ease;
+        if(Math.random()<prob){
+          locateNode(i);
+          nodeTargets[px]=nodeBaseX*COS45-nodeBaseY*COS45+centerX+(Math.random()-.5)*jitter;
+          nodeTargets[py]=nodeBaseX*COS45+nodeBaseY*COS45+centerY+(Math.random()-.5)*jitter;
+        }
+      }
+    }
+
+    function stepColors(){
+      batchesDirty=true;
+      const swap=activeGrid; activeGrid=prevGrid; prevGrid=swap;
+      for(let i=0;i<totalCells;i++){
+        if(chipawayMode&&lockedCells[i]){
+          const nB=i*3, n1=neighborLUT[nB], n2=neighborLUT[nB+1], n3=neighborLUT[nB+2];
+          let live=-1;
+          if(!lockedCells[n1]) live=n1;
+          else if(!lockedCells[n2]) live=n2;
+          else if(n3!==-1&&!lockedCells[n3]) live=n3;
+          if(live!==-1&&Math.random()<chipawayRate){
+            wakeCell(i);
+            activeGrid[i]=prevGrid[live];
+            continue;
+          }
+        }
+        if(lockedCells[i]||(stillMode&&!wokenCells[i])){
+          activeGrid[i]=prevGrid[i];
+          continue;
+        }
+        const cur=prevGrid[i];
+        if(Math.random()<mutationRate){
+          let c;
+          do{ c=(Math.random()*numColors)|0; }while(c===cur);
+          activeGrid[i]=c;
+          continue;
+        }
+        const nB=i*3, c1=prevGrid[neighborLUT[nB]], c2=prevGrid[neighborLUT[nB+1]];
+        const n3=neighborLUT[nB+2], c3=n3===-1?numColors:prevGrid[n3];
+        const key=((c1*numColors+c2)*(numColors+1)+c3)*numColors+cur;
+        activeGrid[i]=colorChoices[key*3+((Math.random()*3)|0)];
+      }
+    }
+
+    // A single 16 × 16 table feeds WebGL, software rendering and PNG exports.
+    // One entry holds the RGB bytes for a pair of palette indices.
+    const frameColors=new Uint32Array(256);
+    const area=new Float64Array(256), lockedArea=new Float64Array(16);
+    const clipA=new Float64Array(20), clipB=new Float64Array(20);
+    const histogram=new Float64Array(256);
+    const luma=[.2126,.7152,.0722], background=new Uint8Array(3);
+    let strobeless=true, smoothed=true, effectiveDarkness=NaN;
+    let meterDirty=true, meterFrame=0, coverageMap=null;
+
+    function syncColorControls(){
+      el('btnStrobeless').hidden=!lsdMode;
+      el('btnStrobeless').setAttribute('aria-pressed',String(strobeless));
+      el('btnSmoothed').setAttribute('aria-pressed',String(smoothed));
+    }
+
+    function refreshColorControls(){
+      syncColorControls();
+      meterDirty=true;
+      render();
+    }
+
+    function setDimmer(value){
+      if(effectiveDarkness===value) return;
+      // The black overlay can only open as far as zero. If the user has
+      // already opened it fully, a light tint supplies the remaining lift.
+      if((value<0)!==(effectiveDarkness<0)) dimOverlay.style.backgroundColor=value<0?'#fff':'#000';
+      effectiveDarkness=value;
+      dimOverlay.style.opacity=Math.abs(value);
+    }
+
+    // Only triangles straddling a viewport edge need polygon clipping.
+    function edgeArea(x0,y0,x1,y1,x2,y2){
+      let a=clipA,b=clipB,n=6;
+      a[0]=x0;a[1]=y0;a[2]=x1;a[3]=y1;a[4]=x2;a[5]=y2;
+      for(let edge=0;edge<4;edge++){
+        const axis=edge&1, limit=edge===2?width:edge===3?height:0;
+        let m=0, u=a[n-2],v=a[n-1], d=(axis?v:u)-limit;
+        for(let j=0;j<n;j+=2){
+          const x=a[j],y=a[j+1],e=(axis?y:x)-limit;
+          if((d<0&&e>0)||(d>0&&e<0)){
+            const t=d/(d-e);
+            b[m++]=u+t*(x-u); b[m++]=v+t*(y-v);
+          }
+          if(edge<2?e>=0:e<=0){b[m++]=x;b[m++]=y;}
+          u=x;v=y;d=e;
+        }
+        if(m<6) return 0;
+        const swap=a; a=b; b=swap; n=m;
+      }
+      let sum=0;
+      for(let i=0,j=n-2;i<n;j=i,i+=2) sum+=a[j]*a[i+1]-a[i]*a[j+1];
+      return Math.abs(sum);
+    }
+
+    function meterTriangles(){
+      area.fill(0);
+      lockedArea.fill(0);
+      const np=nodePositions, cn=cellNodes;
+      for(let k=0;k<visibleTileCount;k++){
+        const base=visibleTiles[k], center=cn[base*3]*2;
+        const x=np[center], y=np[center+1];
+        for(let i=base;i<base+8;i++){
+          const j=i*3, p=cn[j+1]*2, q=cn[j+2]*2;
+          const u=np[p],v=np[p+1],r=np[q],s=np[q+1];
+          const l=Math.min(x,u,r),t=Math.min(y,v,s),h=Math.max(x,u,r),b=Math.max(y,v,s);
+          if(l>=width||t>=height||h<=0||b<=0) continue;
+          const weight=l>=0&&t>=0&&h<=width&&b<=height?
+            Math.abs((u-x)*(s-y)-(v-y)*(r-x)):edgeArea(x,y,u,v,r,s);
+          if(lockedCells[i]) lockedArea[activeGrid[i]]+=weight;
+          else area[(prevGrid[i]<<4)|activeGrid[i]]+=weight;
+        }
+      }
+      let total=0;
+      for(let k=0;k<256;k++) total+=area[k];
+      for(let k=0;k<16;k++) total+=lockedArea[k];
+      // Folded triangles overlap at high distortion. A small visibility map
+      // avoids counting the hidden layers as additional light sources.
+      if(total>2.02*width*height) meterOverlap();
+      meterDirty=false;
+      meterFrame=0;
+    }
+
+    function meterOverlap(){
+      const scale=Math.min(1,Math.sqrt(100000/(width*height)));
+      const w=Math.max(1,Math.round(width*scale)), h=Math.max(1,Math.round(height*scale));
+      if(!coverageMap||coverageMap.length!==w*h) coverageMap=new Uint32Array(w*h);
+      coverageMap.fill(0);
+      if(evolveAlpha>0) rasterize(coverageMap,w,h,mainHeads,true);
+      if(batchesLayered&&lockAlpha>0) rasterize(coverageMap,w,h,lockedHeads,true);
+      area.fill(0);
+      lockedArea.fill(0);
+      for(let k=0;k<coverageMap.length;k++){
+        const id=coverageMap[k]-1;
+        if(id>=256) lockedArea[id&15]++;
+        else if(id>=0) area[id]++;
+      }
+    }
+
+    // Look up relative light between adjacent sRGB table entries.
+    function lightAt(x){
+      if(x>=255) return 1;
+      if(x<=0) return 0;
+      const i=x|0;
+      return LINEAR[i]+(LINEAR[i+1]-LINEAR[i])*(x-i);
+    }
+
+    function preparePalette(mix){
+      // Keep the step clock running in both modes. At a hard cut every pair
+      // ending at the same palette index has exactly the same color.
+      if(mix===1){
+        for(let j=0;j<numColors;j++){
+          const b=paletteRGB[j], rgb=b[0]|(b[1]<<8)|(b[2]<<16);
+          for(let i=0;i<numColors;i++) frameColors[(i<<4)|j]=rgb;
+        }
+        return;
+      }
+      for(let i=0;i<numColors;i++){
+        const a=paletteRGB[i];
+        for(let j=0;j<numColors;j++){
+          const b=paletteRGB[j];
+          frameColors[(i<<4)|j]=Math.round(a[0]+(b[0]-a[0])*mix)|
+            (Math.round(a[1]+(b[1]-a[1])*mix)<<8)|
+            (Math.round(a[2]+(b[2]-a[2])*mix)<<16);
+        }
+      }
+    }
+
+    function screenPalette(keep,mix){
+      const bg=parseInt(bgColor.slice(1),16);
+      background[0]=bg>>16; background[1]=bg>>8; background[2]=bg;
+      let target=0,averageColorLight=0;
+      for(let c=0;c<3;c++){
+        const base=(1-evolveAlpha)*background[c];
+        let average=0;
+        for(let i=0;i<numColors;i++){
+          const value=lightAt((base+evolveAlpha*paletteRGB[i][c])*keep);
+          target+=luma[c]*value;
+          average+=paletteRGB[i][c];
+        }
+        averageColorLight+=luma[c]*lightAt((base+evolveAlpha*average/numColors)*keep);
+      }
+      target/=numColors;
+      // Antialiasing combines subpixels in sRGB. The resulting loss is
+      // strongest at the palette endpoints and scales with edge length/area.
+      // Instant changes stay at an endpoint throughout the step.
+      const phase=4*mix*(1-mix);
+      const edgeShape=.87*Math.pow(phase,1.18);
+      const coverage=gpu?gpu.edgeFactor:1;
+      return target-(target-averageColorLight)*coverage*edgeShape/tile;
+    }
+
+    function meterColor(rgb,alpha,w,keep){
+      let baseEnergy=0;
+      for(let c=0;c<3;c++){
+        const value=Math.round(((rgb>>(c*8))&255)*alpha+background[c]*(1-alpha));
+        const mass=w*luma[c];
+        histogram[value]+=mass;
+        baseEnergy+=mass*lightAt(value*keep);
+      }
+      return baseEnergy;
+    }
+
+    function adjustOverlay(keep,reference){
+      // Solve for the actual screen brightness from a 256-bin weighted
+      // histogram. No pixel reads, delayed feedback or changes to the slider.
+      histogram.fill(0);
+      let target=0, changing=0;
+      for(let i=0;i<numColors;i++){
+        if(lockedArea[i]) target+=meterColor(frameColors[(i<<4)|i],lockAlpha,lockedArea[i],keep);
+        for(let j=0;j<numColors;j++){
+          const pair=(i<<4)|j, w=area[pair];
+          if(!w) continue;
+          const base=meterColor(frameColors[pair],evolveAlpha,w,keep);
+          if(i===j) target+=base;
+          else changing+=w;
+        }
+      }
+      if(!changing||!evolveAlpha){setDimmer(darkness);return;}
+      target+=changing*reference;
+      // Negative opacity here denotes a white overlay, positive a black one.
+      let lo=-1, hi=1;
+      for(let k=0;k<15;k++){
+        const dim=(lo+hi)*.5, gain=1-Math.abs(dim), lift=Math.max(0,-dim)*255;
+        let energy=0;
+        for(let v=0;v<256;v++) if(histogram[v]) energy+=histogram[v]*lightAt(v*gain+lift);
+        if(energy>target) lo=dim;
+        else hi=dim;
+      }
+      setDimmer((lo+hi)*.5);
+    }
+
+    function prepareColors(){
+      const mix=smoothed?colorMix:1;
+      preparePalette(mix);
+      if(!lsdMode||!strobeless){
+        setDimmer(darkness);
+        return;
+      }
+      if(meterDirty||meterFrame>=8) meterTriangles();
+      const keep=1-darkness;
+      adjustOverlay(keep,screenPalette(keep,mix));
+    }
+
+    function initRenderer(){
+      // Try a separate canvas so the 2D path is always available if the
+      // browser has no WebGL 2, the driver rejects a shader, or context is lost.
+      const original=canvas;
+      if(typeof WebGL2RenderingContext!=='undefined'){
+        const surface=document.createElement('canvas');
+        try{
+          const gl=surface.getContext('webgl2',{
+            alpha:false,depth:false,stencil:false,antialias:true,preserveDrawingBuffer:false
+          });
+          if(gl){
+            gpu=createRenderer(gl);
+            surface.id=original.id;
+            original.replaceWith(surface);
+            canvas=surface;
+            surface.addEventListener('webglcontextlost',()=>{
+              if(canvas!==surface) return;
+              original.width=width;
+              original.height=height;
+              original.oncontextmenu=surface.oncontextmenu;
+              surface.replaceWith(original);
+              canvas=original;
+              gpu=null;
+              ctx=canvas.getContext('2d',{alpha:false});
+              if(activeGrid) render();
+            },{once:true});
+            return;
+          }
+        } catch(error){
+          gpu=null;
+          console.warn('Using Canvas 2D:',error);
+        }
+      }
+      ctx=canvas.getContext('2d',{alpha:false});
+    }
+
+    function createRenderer(gl){
+      // Triangle records change only at a color step or edit. The vertices
+      // share one position texture, so moving nodes are uploaded just once.
+      const program=gl.createProgram();
+      function attach(type,source){
+        const shader=gl.createShader(type);
+        gl.shaderSource(shader,source);
+        gl.compileShader(shader);
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program,shader);
+        gl.deleteShader(shader);
+      }
+      attach(gl.VERTEX_SHADER,`#version 300 es
+        precision highp float;
+        precision highp int;
+        layout(location=0) in uvec2 vertex;
+        uniform highp sampler2D positions;
+        uniform highp uvec4 tones[64];
+        uniform vec2 scale, opacity;
+        flat out vec4 tint;
+        void main(){
+          int id=int(vertex.x), key=int(vertex.y);
+          vec2 point=texelFetch(positions,ivec2(id & 1023,id >> 10),0).rg;
+          gl_Position=vec4(point*scale+vec2(-1.0,1.0),0.0,1.0);
+          uint rgb=tones[(key & 255) >> 2][key & 3];
+          vec3 color=vec3(rgb & 255u, (rgb >> 8u) & 255u, (rgb >> 16u) & 255u);
+          tint=vec4(color/255.0,opacity[key >> 8]);
+        }`);
+      attach(gl.FRAGMENT_SHADER,`#version 300 es
+        precision highp float;
+        flat in vec4 tint;
+        out vec4 color;
+        void main(){color=tint;}`);
+      gl.linkProgram(program);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      const loc=name=>gl.getUniformLocation(program,name);
+      const tones=loc('tones[0]'), scale=loc('scale'), opacity=loc('opacity');
+      const tex=gl.createTexture(), buf=gl.createBuffer();
+      gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.uniform1i(loc('positions'),0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribIPointer(0,2,gl.UNSIGNED_INT,0,0);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.disable(gl.DITHER);
+      let records, ptr=0, rows;
+      function addLayer(heads,flag){
+        for(let pair=0;pair<numColors*numColors;pair++){
+          const key=flag|(((pair/numColors)|0)<<4)|(pair%numColors);
+          for(let i=heads[pair];i!==-1;i=nextInBatch[i]){
+            const base=i*3;
+            records[ptr++]=cellNodes[base];   records[ptr++]=key;
+            records[ptr++]=cellNodes[base+1]; records[ptr++]=key;
+            records[ptr++]=cellNodes[base+2]; records[ptr++]=key;
+          }
+        }
+      }
+      return {
+        edgeFactor:gl.getParameter(gl.SAMPLES)===0?0:1.14,
+        resize(){
+          rows=nodePositions.length/2048;
+          gl.viewport(0,0,width,height);
+          gl.uniform2f(scale,2/width,-2/height);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RG32F,1024,rows,0,gl.RG,gl.FLOAT,null);
+          records=new Uint32Array(visibleTileCount*8*6);
+          gl.bufferData(gl.ARRAY_BUFFER,records.byteLength,gl.DYNAMIC_DRAW);
+        },
+        updateTriangles(layered){
+          ptr=0;
+          addLayer(mainHeads,0);
+          if(layered) addLayer(lockedHeads,256);
+          gl.bufferSubData(gl.ARRAY_BUFFER,0,records,0,ptr);
+        },
+        draw(layered){
+          const bg=lsdMode&&!layered?0x111111:parseInt(bgColor.slice(1),16);
+          gl.clearColor((bg>>16)/255,((bg>>8)&255)/255,(bg&255)/255,1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          if(layered) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+          gl.uniform2f(opacity,evolveAlpha,lockAlpha);
+          gl.uniform4uiv(tones,frameColors);
+          gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,1024,rows,gl.RG,gl.FLOAT,nodePositions);
+          gl.drawArrays(gl.TRIANGLES,0,ptr/2);
+        }
+      };
+    }
+
+    function rasterize(samples,W,H,heads,ids){
+      const np=nodePositions,cn=cellNodes,sx=W/width,syScale=H/height;
+      for(let pair=0;pair<numColors*numColors;pair++){
+        if(heads[pair]===-1) continue;
+        const key=(((pair/numColors)|0)<<4)|(pair%numColors);
+        for(let i=heads[pair];i!==-1;i=nextInBatch[i]){
+          const rgb=ids?1+key+(lockedCells[i]?256:0):frameColors[key];
+          const j=i*3, v0=cn[j]*2,v1=cn[j+1]*2,v2=cn[j+2]*2;
+          let x0=np[v0]*sx,y0=np[v0+1]*syScale,x1=np[v1]*sx,y1=np[v1+1]*syScale,x2=np[v2]*sx,y2=np[v2+1]*syScale;
+          let tmp;
+          if(y0>y1){tmp=y0;y0=y1;y1=tmp;tmp=x0;x0=x1;x1=tmp;}
+          if(y1>y2){tmp=y1;y1=y2;y2=tmp;tmp=x1;x1=x2;x2=tmp;}
+          if(y0>y1){tmp=y0;y0=y1;y1=tmp;tmp=x0;x0=x1;x1=tmp;}
+          const start=Math.max(0,(y0+.5)|0), end=Math.min(H,(y2+.5)|0);
+          if(start>=end||Math.max(x0,x1,x2)<=0||Math.min(x0,x1,x2)>=W) continue;
+          const long=(x2-x0)/(y2-y0), upper=(x1-x0)/(y1-y0), lower=(x2-x1)/(y2-y1);
+          let row=start*W;
+          for(let y=start;y<end;y++,row+=W){
+            const sy=y+.5;
+            const p=(x0+(sy-y0)*long+.5)|0;
+            const q=((sy<y1?x0+(sy-y0)*upper:x1+(sy-y1)*lower)+.5)|0;
+            const left=row+Math.max(0,Math.min(p,q)), right=row+Math.min(W,Math.max(p,q));
+            for(let offset=left;offset<right;offset++) samples[offset]=rgb;
+          }
+        }
+      }
+    }
+
+    // On machines without WebGL, fill horizontal spans into a reusable image.
+    // Four samples per pixel smooth moving edges without thousands of path calls.
+    const littleEndian=new Uint8Array(new Uint32Array([1]).buffer)[0]===1;
+    let softwareFrame=null;
+    function drawSoftware(){
+      if(!softwareFrame||softwareFrame.image.width!==width||softwareFrame.image.height!==height){
+        const image=ctx.createImageData(width,height);
+        softwareFrame={image,pixels:new Uint32Array(image.data.buffer),samples:new Uint32Array(width*height*4)};
+      }
+      const {image,pixels,samples}=softwareFrame, W=width*2,H=height*2;
+      const bg=lsdMode?0x111111:parseInt(bgColor.slice(1),16);
+      samples.fill(((bg&255)<<16)|(bg&0xff00)|(bg>>16));
+      rasterize(samples,W,H,mainHeads,false);
+      let out=0;
+      for(let y=0;y<H;y+=2){
+        const end=(y+1)*W;
+        for(let i=y*W;i<end;i+=2){
+          const a=samples[i], b=samples[i+1], c=samples[i+W], d=samples[i+W+1];
+          const rb=(a&0xff00ff)+(b&0xff00ff)+(c&0xff00ff)+(d&0xff00ff)+0x20002;
+          const g=(a&0xff00)+(b&0xff00)+(c&0xff00)+(d&0xff00)+0x200;
+          pixels[out++]=0xff000000|((rb>>2)&0xff00ff)|((g>>2)&0xff00);
+        }
+      }
+      ctx.putImageData(image,0,0);
+    }
+
+    function blendedColor(from,to){
+      const rgb=frameColors[(from<<4)|to];
+      return `rgb(${rgb&255},${(rgb>>8)&255},${rgb>>16})`;
+    }
+
+    function drawLayer(target,heads,alpha,scale){
+      const np=nodePositions, cn=cellNodes, W=width*scale, H=height*scale;
+      target.globalAlpha=alpha;
+      for(let pair=0;pair<numColors*numColors;pair++){
+        const first=heads[pair];
+        if(first===-1) continue;
+        target.fillStyle=blendedColor((pair/numColors)|0,pair%numColors);
+        target.beginPath();
+        let batched=0;
+        for(let i=first;i!==-1;i=nextInBatch[i]){
+          const nB=i*3, n0=cn[nB]<<1, n1=cn[nB+1]<<1, n2=cn[nB+2]<<1;
+          const x0=np[n0]*scale, y0=np[n0|1]*scale;
+          const x1=np[n1]*scale, y1=np[n1|1]*scale;
+          const x2=np[n2]*scale, y2=np[n2|1]*scale;
+          // Skip off-screen triangles before sending paths to the canvas.
+          if(Math.max(x0,x1,x2)<=0||Math.min(x0,x1,x2)>=W||
+             Math.max(y0,y1,y2)<=0||Math.min(y0,y1,y2)>=H) continue;
+          target.moveTo(x0,y0);
+          target.lineTo(x1,y1);
+          target.lineTo(x2,y2);
+          if(++batched>=BATCH_LIMIT){ target.fill(); target.beginPath(); batched=0; }
+        }
+        if(batched) target.fill();
+      }
+    }
+
+    function buildBatches(layered){
+      mainHeads.fill(-1);
+      if(layered) lockedHeads.fill(-1);
+      for(let k=visibleTileCount-1;k>=0;k--){
+        const start=visibleTiles[k];
+        for(let i=start+7;i>=start;i--){
+          const heads=layered&&lockedCells[i]?lockedHeads:mainHeads;
+          const pair=prevGrid[i]*numColors+activeGrid[i];
+          nextInBatch[i]=heads[pair];
+          heads[pair]=i;
+        }
+      }
+      meterDirty=true;
+      batchesDirty=false;
+      batchesLayered=layered;
+      if(gpu) gpu.updateTriangles(layered);
+    }
+
+    function render(target=ctx,scale=1){
+      const layered=evolveAlpha!==1||lockAlpha!==1;
+      if(batchesDirty||layered!==batchesLayered) buildBatches(layered);
+      prepareColors();
+      if(gpu&&target===ctx){
+        gpu.draw(layered);
+        return;
+      }
+
+      if(target===ctx&&littleEndian&&!layered&&width*height<=2500000){
+        drawSoftware();
+        return;
+      }
+      target.fillStyle=lsdMode&&!layered?'#111':bgColor;
+      target.fillRect(0,0,width*scale,height*scale);
+      if(!layered){
+        drawLayer(target,mainHeads,1,scale);
+      } else {
+        if(evolveAlpha>0) drawLayer(target,mainHeads,evolveAlpha,scale);
+        if(lockAlpha>0) drawLayer(target,lockedHeads,lockAlpha,scale);
+      }
+      target.globalAlpha=1;
+    }
+
+    function renderIfIdle(){
+      if(stillMode||paused) render();
+    }
+
+    function resetStepCounter(){
+      rateStart=null;
+      rateSteps=0;
+      el('stepLabel').textContent='Color steps';
+    }
+
+    function advancePreset(t){
+      // Keep fractional frame time, e.g. 40 steps/s on a 60 Hz display.
+      // Skip overdue steps after stalls instead of replaying them in a burst.
+      const due=Math.floor((t-lastColorTime+1e-6)/colorInterval);
+      if(due<1) return;
+      lastColorTime+=due*colorInterval;
+      stepColors();
+      // Measure completed steps over their scheduled span so one late frame
+      // at the start of a sample cannot inflate the displayed rate.
+      if(rateStart===null||lastColorTime-rateStart>2000){
+        rateStart=lastColorTime;
+        rateSteps=0;
+      }else if(++rateSteps>=frequencyHz||lastColorTime-rateStart>=1250){
+        const precision=Number.isInteger(frequencyHz)?1:10;
+        el('stepLabel').textContent=Math.round(rateSteps*1000*precision/(lastColorTime-rateStart))/precision+' steps/s';
+        rateStart=lastColorTime;
+        rateSteps=0;
+      }
+    }
+
+    function startLoop(){
+      cancelAnimationFrame(rafId);
+      lastColorTime=lastFrameTime=null;
+      resetStepCounter();
+      rafId=requestAnimationFrame(loop);
+    }
+
+    function resume(){
+      render();
+      if(!stillMode) startLoop();
+    }
+
+    function updateFps(t){
+      if(!lastFpsTime) lastFpsTime=t;
+      frames++;
+      if(t-lastFpsTime>=1000){
+        fpsLabel.textContent=`FPS: ${Math.round(frames*1000/(t-lastFpsTime))}`;
+        frames=0;
+        lastFpsTime=t;
+      }
+    }
+
+    function loop(t){
+      if(paused) return;
+      rafId=requestAnimationFrame(loop);
+      if(photoImage&&photoInterval>0&&t-lastPhotoTime>photoInterval*1000) startPhotoReload();
+      const resting=stillMode&&!hasWoken&&!photoReveal&&(!chipawayMode||!lockedCells.includes(1));
+      if(resting&&colorMix>=1&&!batchesDirty){
+        if(lastFpsTime!==0){
+          fpsLabel.textContent='FPS: --';
+          frames=lastFpsTime=0;
+          resetStepCounter();
+        }
+        lastColorTime=lastFrameTime=null;
+        return;
+      }
+      updateFps(t);
+      const dt=lastFrameTime===null?1:Math.min(4,(t-lastFrameTime)*.06);
+      lastFrameTime=t;
+      if(!resting) driftNodes(dt);
+      stepPhotoReveal();
+      // Resume at the displayed blend. Manual rates retain their original timing.
+      if(lastColorTime===null) lastColorTime=t-colorMix*colorInterval;
+      if(!resting){
+        if(frequencyHz) advancePreset(t);
+        else if(t-lastColorTime>colorInterval){ stepColors(); lastColorTime=t; }
+      }
+      colorMix=Math.max(0,Math.min(1,(t-lastColorTime)/colorInterval));
+      render();
+    }
+
+    function findTriangle(x,y){
+      if(!cellNodes) return -1;
+      const search=Math.ceil(jitterScale)+1;
+      const gx=(x-centerX)*COS45+(y-centerY)*COS45, gy=-(x-centerX)*COS45+(y-centerY)*COS45;
+      const tr=((gx/tile)|0)+radius, tyr=((gy/tile)|0)+radius;
+      const tx0=Math.max(0,tr-search), ty0=Math.max(0,tyr-search);
+      const tx1=Math.min(gridW-1,tr+search), ty1=Math.min(gridH-1,tyr+search);
+      for(let ty=ty0;ty<=ty1;ty++){
+        for(let tx=tx0;tx<=tx1;tx++){
+          const base=(ty*gridW+tx)*8;
+          for(let tri=0;tri<8;tri++){
+            const i=base+tri, nB=i*3;
+            const n0=cellNodes[nB]<<1, n1=cellNodes[nB+1]<<1, n2=cellNodes[nB+2]<<1;
+            const x1=nodePositions[n0], y1=nodePositions[n0|1];
+            const x2=nodePositions[n1], y2=nodePositions[n1|1];
+            const x3=nodePositions[n2], y3=nodePositions[n2|1];
+            const d1=(x-x2)*(y1-y2)-(x1-x2)*(y-y2);
+            const d2=(x-x3)*(y2-y3)-(x2-x3)*(y-y3);
+            const d3=(x-x1)*(y3-y1)-(x3-x1)*(y-y1);
+            if(!((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0))) return i;
+          }
+        }
+      }
+      return -1;
+    }
+
+    function findTrianglesInRadius(x,y,r){
+      const found=[], step=tile*0.4;
+      for(let ox=-r;ox<=r;ox+=step){
+        for(let oy=-r;oy<=r;oy+=step){
+          if(ox*ox+oy*oy>r*r) continue;
+          const i=findTriangle(x+ox,y+oy);
+          if(i!==-1&&!found.includes(i)) found.push(i);
+        }
+      }
+      return found;
+    }
+
+    function getSymmetricPoints(x,y){
+      const points=[[x,y]];
+      if(symmetryMode>=1) points.push([2*centerX-x,y]);
+      if(symmetryMode>=2){ points.push([x,2*centerY-y]); points.push([2*centerX-x,2*centerY-y]); }
+      if(symmetryMode>=3){
+        const dx=x-centerX, dy=y-centerY;
+        points.push([centerX+dy,centerY+dx],[centerX-dy,centerY-dx],[centerX+dy,centerY-dx],[centerX-dy,centerY+dx]);
+      }
+      return points;
+    }
+
+    function drawAt(x,y){
+      batchesDirty=true;
+      const r=(brushSize-1)*tile*0.5;
+      for(const [px,py] of getSymmetricPoints(x,y)){
+        const cells=r>0?findTrianglesInRadius(px,py,r):[findTriangle(px,py)];
+        for(const i of cells){
+          if(i===-1) continue;
+          if(isWaking){
+            wakeCell(i);
+          } else if(isRandomPaint){
+            prevGrid[i]=activeGrid[i]=(Math.random()*numColors)|0;
+            lockedCells[i]=1;
+          } else if(isErasing){
+            if(lockedCells[i]) wakeCell(i);
+          } else {
+            prevGrid[i]=activeGrid[i]=drawColor;
+            lockedCells[i]=1;
+          }
+        }
+      }
+    }
+
+    function drawOverlayStroke(x1,y1,x2,y2){
+      brushCtx.globalAlpha=overlayBrushOpacity;
+      brushCtx.strokeStyle=overlayBrushColor;
+      brushCtx.lineWidth=overlayBrushSize;
+      brushCtx.lineCap='round';
+      brushCtx.lineJoin='round';
+      brushCtx.beginPath();
+      brushCtx.moveTo(x1,y1);
+      brushCtx.lineTo(x2,y2);
+      brushCtx.stroke();
+      brushCtx.globalAlpha=1;
+    }
+
+    function clearOverlayBrush(){
+      brushCtx.clearRect(0,0,width,height);
+      brushHistory.push();
+    }
+
+    function showMode(html){
+      modeIndicator.innerHTML=html;
+      modeIndicator.classList.add('visible');
+    }
+
+    function showModeColor(hex){
+      const v=parseInt(hex.slice(1),16), keep=1-Math.abs(effectiveDarkness);
+      const lift=255*Math.max(0,-effectiveDarkness);
+      const r=Math.round((v>>16)*keep+lift),g=Math.round(((v>>8)&255)*keep+lift),b=Math.round((v&255)*keep+lift);
+      showMode(`<div class="color-swatch" style="background:rgb(${r},${g},${b})"></div>`);
+    }
+
+    function hideMode(){
+      modeIndicator.classList.remove('visible');
+    }
+
+    function startDraw(x,y,rightClick=false){
+      if(overlayBrushMode){
+        isOverlayDrawing=true;
+        overlayLastX=x;
+        overlayLastY=y;
+        drawOverlayStroke(x,y,x,y);
+        return;
+      }
+
+      const i=findTriangle(x,y);
+      if(i===-1) return;
+      isDrawing=true;
+      isWaking=isErasing=isRandomPaint=false;
+      lastX=x;
+      lastY=y;
+      const wakeTool=selectedPaletteColor===TOOL_WAKE;
+
+      if(stillMode){
+        if(rightClick||wakeTool||selectedPaletteColor===TOOL_NONE){
+          isWaking=true;
+          showMode('🌌');
+        } else if(selectedPaletteColor===TOOL_RANDOM){
+          isRandomPaint=true;
+          showMode('🎰');
+        } else {
+          drawColor=selectedPaletteColor;
+          showModeColor(palette[drawColor]);
+        }
+        drawAt(x,y);
+      } else if(rightClick||lockedCells[i]||wakeTool){
+        isErasing=true;
+        hasWoken=false;
+        wokenCells.fill(0);
+        activeNodes.fill(0);
+        showMode('🌌');
+        drawAt(x,y);
+        paused=false;
+      } else if(selectedPaletteColor===TOOL_RANDOM){
+        isRandomPaint=true;
+        showMode('🎰');
+        paused=true;
+        drawAt(x,y);
+        render();
+      } else {
+        drawColor=selectedPaletteColor>=0?selectedPaletteColor:activeGrid[i];
+        prevGrid[i]=activeGrid[i];
+        batchesDirty=true;
+        lockedCells[i]=1;
+        showModeColor(palette[drawColor]);
+        paused=true;
+        render();
+      }
+    }
+
+    function continueDraw(x,y){
+      if(isOverlayDrawing){
+        drawOverlayStroke(overlayLastX,overlayLastY,x,y);
+        overlayLastX=x;
+        overlayLastY=y;
+        return;
+      }
+      if(!isDrawing) return;
+      const dx=x-lastX, dy=y-lastY;
+      const steps=Math.max(1,Math.ceil(Math.sqrt(dx*dx+dy*dy)/(tile*0.3)));
+      for(let i=0;i<=steps;i++){
+        const t=i/steps;
+        drawAt(lastX+dx*t,lastY+dy*t);
+      }
+      lastX=x;
+      lastY=y;
+      // Several pointer events can arrive before one display refresh.
+      if(paused&&!paintFrame) paintFrame=requestAnimationFrame(()=>{
+        paintFrame=0;
+        if(paused&&batchesDirty) render();
+      });
+    }
+
+    function stopDraw(){
+      if(isOverlayDrawing){
+        isOverlayDrawing=false;
+        brushHistory.push();
+        return;
+      }
+      if(!isDrawing) return;
+      cellHistory.push();
+      isDrawing=isErasing=isWaking=isRandomPaint=false;
+      hideMode();
+      if(!stillMode){
+        paused=false;
+        startLoop();
+      }
+    }
+
+    function nearestColor(R,G,B){
+      rgbToLab(R,G,B,scratchLab);
+      let best=0, bestDist=Infinity;
+      for(let c=0;c<numColors;c++){
+        const l=paletteLabs[c];
+        const dL=l[0]-scratchLab[0], da=l[1]-scratchLab[1], db=l[2]-scratchLab[2];
+        const dist=dL*dL+da*da+db*db;
+        if(dist<bestDist){ bestDist=dist; best=c; }
+      }
+      return best;
+    }
+
+    function ensurePhotoPixels(){
+      const key=width+'x'+height;
+      if(photoPixels&&photoPixelsKey===key) return;
+      const scratch=document.createElement('canvas');
+      scratch.width=width;
+      scratch.height=height;
+      const g=scratch.getContext('2d',{willReadFrequently:true});
+      const scale=Math.max(width/photoImage.naturalWidth,height/photoImage.naturalHeight);
+      const dw=photoImage.naturalWidth*scale, dh=photoImage.naturalHeight*scale;
+      g.drawImage(photoImage,(width-dw)/2,(height-dh)/2,dw,dh);
+      photoPixels=g.getImageData(0,0,width,height);
+      photoPixelsKey=key;
+    }
+
+    function photoColorAt(i){
+      const nB=i*3, n0=cellNodes[nB]<<1, n1=cellNodes[nB+1]<<1, n2=cellNodes[nB+2]<<1;
+      const x=Math.floor((nodePositions[n0]+nodePositions[n1]+nodePositions[n2])/3);
+      const y=Math.floor((nodePositions[n0|1]+nodePositions[n1|1]+nodePositions[n2|1])/3);
+      if(x<0||y<0||x>=width||y>=height) return -1;
+      const p=(y*width+x)*4, data=photoPixels.data;
+      return nearestColor(data[p],data[p+1],data[p+2]);
+    }
+
+    function startPhotoReload(){
+      if(!photoImage) return;
+      ensurePhotoPixels();
+      const order=new Uint32Array(visibleTileCount*8);
+      for(let i=0;i<order.length;i++) order[i]=visibleTiles[i>>3]+(i&7);
+      for(let i=order.length-1;i>0;i--){
+        const j=(Math.random()*(i+1))|0, swap=order[i];
+        order[i]=order[j];
+        order[j]=swap;
+      }
+      photoReveal={order,pos:0};
+      lastPhotoTime=performance.now();
+    }
+
+    function stepPhotoReveal(){
+      if(!photoReveal) return;
+      batchesDirty=true;
+      const {order}=photoReveal;
+      const end=Math.min(order.length,photoReveal.pos+Math.ceil(order.length/PHOTO_REVEAL_FRAMES));
+      for(let k=photoReveal.pos;k<end;k++){
+        const i=order[k], c=photoColorAt(i);
+        if(c<0||Math.random()<PHOTO_SEED_FRACTION) continue;
+        prevGrid[i]=activeGrid[i]=c;
+        lockedCells[i]=1;
+      }
+      photoReveal.pos=end;
+      if(end>=order.length) photoReveal=null;
+    }
+
+    function loadPhoto(file){
+      const url=URL.createObjectURL(file);
+      const img=new Image();
+      img.onload=()=>{
+        URL.revokeObjectURL(url);
+        photoImage=img;
+        photoPixels=null;
+        if(!chipawayMode) setChipaway(true);
+        startPhotoReload();
+      };
+      img.onerror=()=>{
+        URL.revokeObjectURL(url);
+        alert('Could not load that image.');
+      };
+      img.src=url;
+    }
+
+    function clearPhoto(){
+      photoImage=null;
+      photoPixels=null;
+      photoReveal=null;
+    }
+
+    function randomizeColors(){
+      batchesDirty=true;
+      for(let i=0;i<totalCells;i++){
+        if(!lockedCells[i]) prevGrid[i]=activeGrid[i]=(Math.random()*numColors)|0;
+      }
+      cellHistory.push();
+    }
+
+    function refreshSelection(){
+      document.querySelectorAll('.palette-swatch').forEach(s=>{
+        s.classList.toggle('active',+s.dataset.value===selectedPaletteColor);
+      });
+    }
+
+    function setSelection(value){
+      selectedPaletteColor=value;
+      refreshSelection();
+    }
+
+    function toggleSelection(value){
+      setSelection(selectedPaletteColor===value?TOOL_NONE:value);
+    }
+
+    function buildPalette(){
+      paletteRow.innerHTML='';
+      palette.forEach((color,i)=>{
+        const swatch=document.createElement('div');
+        swatch.className='palette-swatch';
+        swatch.dataset.value=i;
+        swatch.style.background=color;
+        swatch.title=color;
+        swatch.onclick=()=>toggleSelection(i);
+        paletteRow.appendChild(swatch);
+      });
+      refreshSelection();
+    }
+
+    function syncBand(band){
+      const label=band.slider.value+' Hz';
+      band.label.textContent=label;
+      band.slider.setAttribute('aria-valuetext',label);
+    }
+
+    function setFrequency(preset,manualRate=manualColorRate){
+      // Theta and Alpha share 8 Hz. Keep the band identity separate from its speed.
+      activeFrequency=preset;
+      frequencyHz=preset.slider?+preset.slider.value:0;
+      manualColorRate=manualRate;
+      const interval=frequencyHz?1000/frequencyHz:colorIntervalFor(manualColorRate);
+      // Change speed in place without restarting the current fade or grid.
+      if(lastColorTime!==null) lastColorTime+=colorMix*(colorInterval-interval);
+      colorInterval=interval;
+      resetStepCounter();
+      for(const p of frequencies) p.button.setAttribute('aria-pressed',String(p===preset));
+      const slider=el('colorRateSlider');
+      slider.value=Math.min(100,colorRateFor(interval));
+      const label=frequencyHz?frequencyHz+' Hz':String(manualColorRate);
+      slider.setAttribute('aria-valuetext',label);
+      el('vColor').textContent=label;
+    }
+
+    const sliders={
+      mutation:{input:'mutationSlider',label:'vMut',suffix:'%',apply:v=>{mutationRate=v/100;}},
+      darkness:{input:'dimSlider',label:'vDim',suffix:'%',apply:v=>{darkness=v/100;if(!lsdMode||!strobeless) setDimmer(darkness);}},
+      drift:{input:'driftSlider',label:'vDrift',suffix:'%',apply:v=>{driftSpeed=v/100;}},
+      colorRate:{input:'colorRateSlider',label:'vColor',suffix:'',apply:v=>setFrequency(manualFrequency,v)},
+      distortion:{input:'distortSlider',label:'vDist',suffix:'%',apply:v=>{jitterScale=v/100;}},
+      brush:{input:'brushSlider',label:'vBrush',suffix:'',apply:v=>{brushSize=v;}}
+    };
+
+    function setSlider(key,value){
+      const s=sliders[key];
+      el(s.input).value=value;
+      el(s.label).textContent=value+s.suffix;
+      s.apply(+value);
+    }
+
+    function bindNumber(id,{fallback,float=false,decimals=0,apply,commit}){
+      const input=el(id), min=parseFloat(input.dataset.min), max=parseFloat(input.dataset.max);
+      const read=()=>{
+        const v=float?parseFloat(input.value):parseInt(input.value,10);
+        return Math.min(max,Math.max(min,isNaN(v)?fallback:v));
+      };
+      input.addEventListener('input',()=>apply(read()));
+      input.addEventListener('change',()=>{
+        const v=read();
+        apply(v);
+        input.value=decimals?v.toFixed(decimals):v;
+        if(commit) commit();
+      });
+    }
+
+    function setBgColor(color){
+      bgColor=color;
+      el('bgColorPicker').value=color;
+      el('bgColorBtn').style.background=color;
+    }
+
+    function setOverlayColor(color){
+      overlayBrushColor=color;
+      el('overlayBrushColor').value=color;
+      el('overlayBrushColorBtn').style.background=color;
+    }
+
+    function setSymmetry(mode){
+      symmetryMode=mode;
+      const btn=el('btnSymmetry');
+      btn.textContent='Sym: '+SYMMETRY_LABELS[mode];
+      btn.classList.toggle('active',mode>0);
+    }
+
+    function setStillMode(enabled){
+      stillMode=enabled;
+      el('toggleStill').classList.toggle('active',enabled);
+      if(enabled){
+        hasWoken=false;
+        wokenCells.fill(0);
+        activeNodes.fill(0);
+      } else {
+        hideMode();
+      }
+      paused=false;
+      startLoop();
+    }
+
+    function setChipaway(enabled){
+      chipawayMode=enabled;
+      el('chipawayToggle').classList.toggle('active',enabled);
+      el('chipawayPanel').classList.toggle('visible',enabled);
+    }
+
+    function toggleOverlayBrush(){
+      overlayBrushMode=!overlayBrushMode;
+      el('brushToggle').classList.toggle('active',overlayBrushMode);
+      el('brushPanel').classList.toggle('visible',overlayBrushMode);
+      if(overlayBrushMode){
+        brushCanvas.style.display='block';
+        if(savedBrushData) brushCtx.putImageData(savedBrushData,0,0);
+      } else {
+        savedBrushData=brushCtx.getImageData(0,0,width,height);
+        brushCanvas.style.display='none';
+      }
+    }
+
+    function setLSD(on,applyPreset=true){
+      const preset=on?PRESETS.lsd:PRESETS.normal;
+      lsdMode=on;
+      palette=preset.palette;
+      numColors=palette.length;
+      el('toggleLSD').classList.toggle('active',on);
+      syncColorControls();
+      buildSimilarity();
+      if(applyPreset){
+        tile=preset.tile;
+        el('tileSizeInput').value=tile;
+        setFrequency(activeFrequency,preset.colorRate);
+        setSlider('distortion',preset.distortion);
+        setSlider('darkness',Math.round(preset.darkness*100));
+        selectedPaletteColor=preset.tool;
+      } else if(selectedPaletteColor>=numColors){
+        selectedPaletteColor=TOOL_RANDOM;
+      }
+      buildPalette();
+      if(drawColor>=numColors) drawColor=numColors-1;
+      if(applyPreset){
+        initGrid(true);
+        resume();
+      }
+    }
+
+    function download(filename,href){
+      const link=document.createElement('a');
+      link.download=filename;
+      link.href=href;
+      link.click();
+    }
+
+    function bytesToBase64(bytes){
+      let text='';
+      for(let i=0;i<bytes.length;i+=0x8000) text+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+      return btoa(text);
+    }
+
+    function base64ToBytes(text){
+      return Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+    }
+
+    async function pipeBytes(bytes,transform){
+      const stream=new Blob([bytes]).stream().pipeThrough(transform);
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+
+    async function packBytes(bytes){
+      if(typeof CompressionStream!=='function') return {encoding:'base64',data:bytesToBase64(bytes)};
+      return {encoding:'gzip-base64',data:bytesToBase64(await pipeBytes(bytes,new CompressionStream('gzip')))};
+    }
+
+    async function unpackBytes(packed){
+      if(Array.isArray(packed)) return Uint8Array.from(packed);
+      const bytes=base64ToBytes(packed.data);
+      return packed.encoding==='gzip-base64'?pipeBytes(bytes,new DecompressionStream('gzip')):bytes;
+    }
+
+    async function exportState(){
+      const state={
+        version:2,
+        w:width,
+        ht:height,
+        TILE:tile,
+        grid:await packBytes(activeGrid),
+        locked:await packBytes(lockedCells),
+        woken:await packBytes(wokenCells),
+        settings:{
+          mutationRate,driftSpeed,colorInterval,frequencyHz,manualColorRate,jitterScale,
+          frequencyBand:activeFrequency.id,bandHz:Object.fromEntries(bands.map(p=>[p.id,+p.slider.value])),
+          stillMode,evolveAlpha,lockAlpha,bgColor,darkness,
+          symmetryMode,brushSize,selectedPaletteColor,
+          chipawayMode,chipawayRate,lsd:lsdMode,strobeless,smoothed
+        },
+        overlayBrush:{
+          size:overlayBrushSize,
+          color:overlayBrushColor,
+          opacity:overlayBrushOpacity,
+          canvas:brushCanvas.toDataURL()
+        }
+      };
+      const url=URL.createObjectURL(new Blob([JSON.stringify(state)],{type:'application/json'}));
+      download(`shimmer-state-${Date.now()}.json`,url);
+      URL.revokeObjectURL(url);
+    }
+
+    function importState(file){
+      const reader=new FileReader();
+      reader.onload=async e=>{
+        try{
+          const state=JSON.parse(e.target.result);
+          if(!state.version) throw new Error('Invalid file');
+          const s=state.settings;
+          clearPhoto();
+          const [grid,locked,woken]=await Promise.all([
+            unpackBytes(state.grid),
+            unpackBytes(state.locked),
+            state.woken?unpackBytes(state.woken):null
+          ]);
+
+          tile=state.TILE||PRESETS.normal.tile;
+          el('tileSizeInput').value=tile;
+          // Older saves used a single mode selector and always had fades.
+          strobeless=typeof s.strobeless==='boolean'?s.strobeless:s.strobeMode!=='off';
+          smoothed=s.smoothed!==false;
+          setLSD(!!s.lsd,false);
+          setSlider('mutation',Math.round(s.mutationRate*100));
+          setSlider('drift',Math.round(s.driftSpeed*100));
+          const savedRate=s.manualColorRate??colorRateFor(s.colorInterval);
+          const defaults=lsdMode?PRESETS.lsd:PRESETS.normal;
+          for(const band of bands){
+            const savedHz=s.bandHz?.[band.id];
+            band.slider.value=Number.isFinite(savedHz)?savedHz:band.slider.defaultValue;
+            syncBand(band);
+          }
+          // Fixed-rate exports identified the preset by frequency alone.
+          const selected=frequencies.find(p=>p.id===s.frequencyBand)
+            ||bands.find(p=>+p.slider.value===s.frequencyHz)||manualFrequency;
+          setFrequency(selected,Number.isFinite(savedRate)?Math.min(100,Math.max(1,Math.round(savedRate*2)/2)):defaults.colorRate);
+          setSlider('distortion',Number.isFinite(s.jitterScale)?Math.round(s.jitterScale*100):defaults.distortion);
+          setSlider('darkness',Math.round(s.darkness*100));
+          setSlider('brush',s.brushSize);
+          setSymmetry(s.symmetryMode);
+          setSelection(s.selectedPaletteColor);
+
+          setChipaway(s.chipawayMode!==false);
+          chipawayRate=Number.isFinite(s.chipawayRate)?Math.min(1,Math.max(.0001,s.chipawayRate)):DEFAULT_CHIPAWAY_RATE;
+          el('chipawayRate').value=(chipawayRate*100).toFixed(2);
+
+          evolveAlpha=s.evolveAlpha;
+          el('evolveAlpha').value=Math.round(evolveAlpha*100);
+          lockAlpha=s.lockAlpha;
+          el('lockAlpha').value=Math.round(lockAlpha*100);
+          setBgColor(s.bgColor);
+
+          initGrid(false);
+          if(grid.length===totalCells){
+            activeGrid.set(grid);
+            prevGrid.set(grid);
+            lockedCells.set(locked);
+            if(woken){
+              wokenCells.set(woken);
+              hasWoken=wokenCells.includes(1);
+            }
+            batchesDirty=true;
+          }
+
+          if(state.overlayBrush){
+            overlayBrushSize=state.overlayBrush.size;
+            el('overlayBrushSize').value=overlayBrushSize;
+            setOverlayColor(state.overlayBrush.color);
+            overlayBrushOpacity=state.overlayBrush.opacity;
+            el('overlayBrushOpacity').value=Math.round(overlayBrushOpacity*100);
+            const img=new Image();
+            img.onload=()=>{
+              brushCtx.clearRect(0,0,width,height);
+              brushCtx.drawImage(img,0,0,width,height);
+              savedBrushData=brushCtx.getImageData(0,0,width,height);
+              brushHistory.restart();
+            };
+            img.src=state.overlayBrush.canvas;
+          }
+
+          stillMode=s.stillMode;
+          el('toggleStill').classList.toggle('active',stillMode);
+          cellHistory.restart();
+          resume();
+        }catch(err){
+          alert('Failed to load state: '+err.message);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function saveImage(requestedScale=1){
+      const scale=Math.max(1,Math.min(requestedScale,Math.floor(MAX_CANVAS_SIDE/Math.max(width,height))));
+      const out=document.createElement('canvas');
+      out.width=width*scale;
+      out.height=height*scale;
+      const outCtx=out.getContext('2d');
+      if(scale===1){
+        // WebGL can discard the back buffer after presentation. Redraw on demand.
+        if(gpu) render();
+        outCtx.drawImage(canvas,0,0);
+      } else render(outCtx,scale);
+      if(effectiveDarkness!==0){
+        outCtx.globalAlpha=Math.abs(effectiveDarkness);
+        outCtx.fillStyle=effectiveDarkness<0?'#fff':'#000';
+        outCtx.fillRect(0,0,out.width,out.height);
+        outCtx.globalAlpha=1;
+      }
+      if(overlayBrushMode||savedBrushData) outCtx.drawImage(brushCanvas,0,0,out.width,out.height);
+      const suffix=scale>1?`-${scale}x`:'';
+      download(`shimmer${suffix}-${Date.now()}.png`,out.toDataURL('image/png'));
+    }
+
+    function beginInputDrag(e){
+      if(e.target.tagName!=='INPUT') return;
+      const touch=e.type==='touchstart';
+      drag.input=e.target;
+      drag.startY=touch?e.touches[0].clientY:e.clientY;
+      drag.startValue=parseFloat(e.target.value)||0;
+      e.target.classList.add('dragging');
+      e.preventDefault();
+      if(touch){
+        document.addEventListener('touchmove',moveInputDrag,{passive:false});
+        document.addEventListener('touchend',endInputDrag);
+        document.addEventListener('touchcancel',endInputDrag);
+      } else {
+        document.addEventListener('mousemove',moveInputDrag);
+        document.addEventListener('mouseup',endInputDrag);
+      }
+    }
+
+    function moveInputDrag(e){
+      const input=drag.input;
+      if(!input) return;
+      e.preventDefault();
+      const clientY=e.type==='touchmove'?e.touches[0].clientY:e.clientY;
+      const min=parseFloat(input.dataset.min)||0;
+      const max=parseFloat(input.dataset.max)||100;
+      const step=parseFloat(input.dataset.step)||1;
+      const decimals=parseInt(input.dataset.decimals)||0;
+      const delta=(drag.startY-clientY)*step*0.5;
+      let value=drag.startValue+delta;
+      if(input.id==='chipawayRate'){
+        // Keep fine control below 10% and make the full range reachable in one drag.
+        const start=drag.startValue;
+        const pos=(start<=10?start:10+(start-10)/10)+delta;
+        value=pos<=10?pos:10+(pos-10)*10;
+      }
+      value=Math.max(min,Math.min(max,Math.round(value/step)*step));
+      input.value=decimals>0?value.toFixed(decimals):Math.round(value);
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+
+    function endInputDrag(){
+      const input=drag.input;
+      if(!input) return;
+      input.classList.remove('dragging');
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+      drag.input=null;
+      document.removeEventListener('mousemove',moveInputDrag);
+      document.removeEventListener('mouseup',endInputDrag);
+      document.removeEventListener('touchmove',moveInputDrag);
+      document.removeEventListener('touchend',endInputDrag);
+      document.removeEventListener('touchcancel',endInputDrag);
+    }
+
+    function wirePanelVisibility(){
+      document.querySelectorAll('.controls').forEach(panel=>{
+        // Pointer clicks should release the button so Space can pause again.
+        // Keyboard activation keeps its focus for navigation.
+        panel.addEventListener('click',e=>{
+          if(e.detail>0&&e.target.tagName==='BUTTON') e.target.blur();
+        });
+        let timer=0;
+        const rest=()=>{
+          clearTimeout(timer);
+          timer=setTimeout(()=>panel.classList.remove('awake'),WAKE_MS);
+        };
+        panel.addEventListener('touchstart',e=>{
+          const asleep=!panel.classList.contains('awake');
+          clearTimeout(timer);
+          panel.classList.add('awake');
+          if(asleep){
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        },{capture:true,passive:false});
+        panel.addEventListener('touchend',rest);
+        panel.addEventListener('touchcancel',rest);
+      });
+    }
+
+    function wireControls(){
+      for(const key in sliders){
+        el(sliders[key].input).addEventListener('input',e=>setSlider(key,e.target.value));
+      }
+
+      bindNumber('tileSizeInput',{
+        fallback:PRESETS.normal.tile,
+        apply:v=>{tile=v;},
+        commit:()=>{initGrid(true);resume();}
+      });
+      bindNumber('evolveAlpha',{fallback:100,apply:v=>{evolveAlpha=v/100;},commit:renderIfIdle});
+      bindNumber('lockAlpha',{fallback:100,apply:v=>{lockAlpha=v/100;},commit:renderIfIdle});
+      bindNumber('overlayBrushSize',{fallback:2,apply:v=>{overlayBrushSize=v;}});
+      bindNumber('overlayBrushOpacity',{fallback:100,apply:v=>{overlayBrushOpacity=v/100;}});
+      bindNumber('chipawayRate',{fallback:DEFAULT_CHIPAWAY_RATE*100,float:true,decimals:2,apply:v=>{chipawayRate=v/100;}});
+      document.querySelectorAll('.mini-input').forEach(input=>{
+        input.addEventListener('mousedown',beginInputDrag);
+        input.addEventListener('touchstart',beginInputDrag,{passive:false});
+      });
+
+      el('bgColorPicker').addEventListener('input',e=>{setBgColor(e.target.value);renderIfIdle();});
+      el('bgColorBtn').onclick=()=>el('bgColorPicker').click();
+      el('overlayBrushColor').addEventListener('input',e=>setOverlayColor(e.target.value));
+      el('overlayBrushColorBtn').onclick=()=>el('overlayBrushColor').click();
+
+      document.querySelectorAll('.special-tool').forEach(s=>{
+        s.onclick=()=>toggleSelection(+s.dataset.value);
+      });
+
+      el('toggleStill').onclick=()=>setStillMode(!stillMode);
+      el('toggleLSD').onclick=()=>setLSD(!lsdMode);
+      el('btnStrobeless').onclick=()=>{strobeless=!strobeless;refreshColorControls();};
+      el('btnSmoothed').onclick=()=>{smoothed=!smoothed;refreshColorControls();};
+      for(const p of frequencies) p.button.onclick=()=>setFrequency(p);
+      for(const band of bands){
+        syncBand(band);
+        band.slider.oninput=()=>{syncBand(band);setFrequency(band);};
+      }
+      setFrequency(manualFrequency);
+      el('dimSlider').addEventListener('input',renderIfIdle);
+      syncColorControls();
+      el('brushToggle').onclick=toggleOverlayBrush;
+      setChipaway(chipawayMode);
+      el('chipawayToggle').onclick=()=>setChipaway(!chipawayMode);
+
+      el('brushUndoBtn').onclick=()=>brushHistory.undo();
+      el('brushRedoBtn').onclick=()=>brushHistory.redo();
+      el('clearBrushBtn').onclick=clearOverlayBrush;
+
+      el('btnReset').onclick=()=>{initGrid(false);resume();};
+      el('btnRandomize').onclick=()=>{randomizeColors();if(stillMode)render();};
+      el('btnSymmetry').onclick=()=>setSymmetry((symmetryMode+1)%SYMMETRY_LABELS.length);
+      el('btnSave').onclick=()=>saveImage(1);
+      el('btnSave2x').onclick=()=>saveImage(2);
+      el('btnSave4x').onclick=()=>saveImage(4);
+
+      el('exportBtn').onclick=exportState;
+      el('importBtn').onclick=()=>el('fileInput').click();
+      el('fileInput').onchange=e=>{
+        if(e.target.files[0]) importState(e.target.files[0]);
+        e.target.value='';
+      };
+      el('photoLoadBtn').onclick=()=>el('photoFileInput').click();
+      el('photoFileInput').onchange=e=>{
+        if(e.target.files[0]) loadPhoto(e.target.files[0]);
+        e.target.value='';
+      };
+      el('photoStopBtn').onclick=clearPhoto;
+      bindNumber('photoInterval',{fallback:PHOTO_INTERVAL_DEFAULT,apply:v=>{photoInterval=v;}});
+      el('flashLoadBtn').onclick=()=>el('flashFileInput').click();
+      el('flashFileInput').onchange=e=>{
+        const file=e.target.files[0];
+        if(file){
+          const reader=new FileReader();
+          reader.onload=ev=>{flashImg.src=ev.target.result;};
+          reader.readAsDataURL(file);
+        }
+        e.target.value='';
+      };
+    }
+
+    function wirePointerEvents(){
+      canvas.oncontextmenu=e=>e.preventDefault();
+
+      window.addEventListener('mousedown',e=>{
+        if(e.target.closest('.controls')||drag.input) return;
+        e.preventDefault();
+        const [x,y]=toStage(e.clientX,e.clientY);
+        if(inStage(x,y)) startDraw(x,y,e.button===2);
+      });
+      window.addEventListener('mousemove',e=>{
+        if(drag.input||(!isDrawing&&!isOverlayDrawing)) return;
+        const [x,y]=toStage(e.clientX,e.clientY);
+        continueDraw(x,y);
+      });
+      window.addEventListener('mouseup',()=>{if(!drag.input) stopDraw();});
+      window.addEventListener('mouseleave',()=>{if(!drag.input) stopDraw();});
+
+      window.addEventListener('touchstart',e=>{
+        if(e.target.closest('.controls')||e.target.classList.contains('mini-input')) return;
+        e.preventDefault();
+        const [x,y]=toStage(e.touches[0].clientX,e.touches[0].clientY);
+        if(inStage(x,y)) startDraw(x,y);
+      },{passive:false});
+      window.addEventListener('touchmove',e=>{
+        if(drag.input||(!isDrawing&&!isOverlayDrawing)) return;
+        e.preventDefault();
+        const [x,y]=toStage(e.touches[0].clientX,e.touches[0].clientY);
+        continueDraw(x,y);
+      },{passive:false});
+      window.addEventListener('touchend',()=>{if(!drag.input) stopDraw();});
+      window.addEventListener('touchcancel',()=>{if(!drag.input) stopDraw();});
+    }
+
+    function wireKeyboard(){
+      window.addEventListener('keydown',e=>{
+        const input=e.target.tagName==='INPUT';
+        if((input&&e.target.type!=='range')||(e.code==='Space'&&e.target.tagName==='BUTTON')) return;
+        if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&!e.repeat){
+          const preset=frequencies.find(p=>p.code===e.code);
+          if(preset){setFrequency(preset);return;}
+        }
+        if(input) return;
+        switch(e.code){
+          case 'Space':
+            if(isDrawing) break;
+            e.preventDefault();
+            if(stillMode){
+              setStillMode(false);
+            } else {
+              paused=true;
+              showMode('⏸');
+            }
+            break;
+          case 'KeyS':
+            if(e.ctrlKey||e.metaKey){ e.preventDefault(); saveImage(e.shiftKey?2:1); }
+            else setStillMode(!stillMode);
+            break;
+          case 'KeyR':
+            if(!e.ctrlKey){ initGrid(false); resume(); }
+            break;
+          case 'KeyZ':
+            if(e.ctrlKey||e.metaKey){
+              e.preventDefault();
+              const history=overlayBrushMode?brushHistory:cellHistory;
+              if(e.shiftKey) history.redo(); else history.undo();
+            }
+            break;
+          case 'KeyY':
+            if(e.ctrlKey||e.metaKey){
+              e.preventDefault();
+              (overlayBrushMode?brushHistory:cellHistory).redo();
+            }
+            break;
+          case 'KeyF':
+            if(flashImg.getAttribute('src')) flashImg.style.display='block';
+            break;
+          case 'BracketLeft':
+            setSlider('brush',Math.max(1,brushSize-1));
+            break;
+          case 'BracketRight':
+            setSlider('brush',Math.min(10,brushSize+1));
+            break;
+          case 'Digit0':
+          case 'Escape':
+            setSelection(TOOL_NONE);
+            break;
+          default:
+            if(/^Digit[1-9]$/.test(e.code)){
+              const index=+e.code.slice(-1)-1;
+              if(index<numColors) setSelection(index);
+            }
+        }
+      });
+
+      window.addEventListener('keyup',e=>{
+        if(e.code==='Space'&&!isDrawing&&paused&&!stillMode){
+          e.preventDefault();
+          paused=false;
+          hideMode();
+          startLoop();
+        }
+        if(e.code==='KeyF') flashImg.style.display='none';
+      });
+    }
+
+    function wireResize(){
+      window.addEventListener('resize',()=>{
+        clearTimeout(resizeTimeout);
+        resizeTimeout=setTimeout(()=>{
+          const old=brushCtx.getImageData(0,0,width,height);
+          initGrid(false);
+          const scratch=document.createElement('canvas');
+          scratch.width=old.width;
+          scratch.height=old.height;
+          scratch.getContext('2d').putImageData(old,0,0);
+          brushCtx.clearRect(0,0,width,height);
+          brushCtx.drawImage(scratch,0,0,width,height);
+          savedBrushData=brushCtx.getImageData(0,0,width,height);
+          resume();
+        },150);
+      });
+    }
+
+    el('tileSizeInput').value=tile;
+    initRenderer();
+    buildSimilarity();
+    buildPalette();
+    wireControls();
+    wirePanelVisibility();
+    wirePointerEvents();
+    wireKeyboard();
+    wireResize();
+    initGrid(false);
+    startLoop();
+  })();
+  </script>
+</body>
+</html>
